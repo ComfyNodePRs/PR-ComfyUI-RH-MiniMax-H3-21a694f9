@@ -234,9 +234,9 @@
       },
       "widgets_values": [
         "16:9",
-        5.0,
-        832,
-        480
+        15.0,
+        1024,
+        576
       ]
     },
     {
@@ -376,7 +376,7 @@
       "widgets_values": [
         42,
         "fixed",
-        50,
+        21,
         12.0,
         3.0,
         "off",
@@ -385,7 +385,7 @@
         2,
         4,
         4,
-        "euler",
+        "res_multistep",
         false
       ],
       "title": "Dual Sigma Sampler"
