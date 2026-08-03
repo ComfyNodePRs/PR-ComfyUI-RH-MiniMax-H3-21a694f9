@@ -8,6 +8,8 @@ from types import SimpleNamespace
 
 from minimax_h3_nodes.contracts import (
     H3_AV_LATENT_SCHEMA_V2,
+    H3_MAX_DURATION_SECONDS,
+    H3_MIN_DURATION_SECONDS,
     H3_FL2VA_KEYFRAME_SIGNATURES,
     H3_MODEL_SCHEMA_V2,
     H3_REF2VA_PARTITION,
@@ -472,7 +474,11 @@ class TargetForgeryV2Tests(unittest.TestCase):
             video_latent_t=112,
             audio_latent_t=632,
         )
-        with self.assertRaisesRegex(H3ContractError, "5 到 15"):
+        # 断言范围来自常量，避免下限调整时误报（上游 514018ddb 把 5s 放宽到 4s）
+        expected = (
+            f"{H3_MIN_DURATION_SECONDS:g} 到 {H3_MAX_DURATION_SECONDS:g}"
+        )
+        with self.assertRaisesRegex(H3ContractError, expected):
             validate_target_v2(forged)
         validate_target_v2(target)
 

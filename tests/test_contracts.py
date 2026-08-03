@@ -10,6 +10,17 @@ from minimax_h3_nodes.contracts import (
 
 
 class ContractTests(unittest.TestCase):
+    def test_four_second_duration_is_admitted(self):
+        """上游 514018ddb 把下限从 5s 放宽到 4s。"""
+        target = resolve_t2va_target(aspect_ratio="16:9", duration_seconds=4.0)
+        self.assertGreater(target["frame_count"], 0)
+        # 帧数仍对齐到 17n+5 时间格
+        self.assertEqual((target["frame_count"] - 5) % 17, 0)
+
+    def test_below_four_seconds_is_rejected(self):
+        with self.assertRaises(H3ContractError):
+            resolve_t2va_target(aspect_ratio="16:9", duration_seconds=3.9)
+
     def test_reference_5_second_16_9_geometry(self):
         target = resolve_t2va_target(aspect_ratio="16:9", duration_seconds=5.0)
         self.assertEqual(target["width"], 1344)

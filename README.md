@@ -309,7 +309,7 @@ layout-aware `-ac 2`.
 
 ## Target and sampler semantics
 
-- Public target duration is 5–15 seconds. The runtime aligns the requested
+- Public target duration is 4–15 seconds. The runtime aligns the requested
   frame count upward to MiniMax-H3's `17n+5` temporal boundary. For example,
   a 5.0-second request at 24 fps resolves to 124 frames.
 - `auto` FL2VA geometry follows the keyframe media. A finite aspect ratio uses
@@ -321,7 +321,7 @@ layout-aware `-ac 2`.
   canvas authoritative. Values must be multiples of 32, stay within a 1:4–4:1
   ratio, and respect the H3 pixel cap.
 - Ref2VA duration `0` means infer the duration from exactly one real
-  audio-bearing reference. Use an explicit 5–15 second value when there are
+  audio-bearing reference. Use an explicit 4–15 second value when there are
   zero or multiple audio-bearing references.
 - The sampler uses separate video and audio noise streams. Visual condition
   rows are pinned at sigma `0.999`; audio-reference rows are pinned at sigma
