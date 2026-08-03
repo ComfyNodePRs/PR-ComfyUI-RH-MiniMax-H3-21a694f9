@@ -1072,8 +1072,10 @@ class ConditionTensorTests(unittest.TestCase):
             component_dir=Path("."),
             compute_dtype=torch.float32,
         )
+        # 锁的真身在 vae_adapter._impl；facade 只在 import 时拷了个引用，
+        # patch facade 不会改变适配器实际进入的那把锁
         with mock.patch.object(
-            vae_adapter, "_VAE_CONDITION_ENCODE_LOCK", guard
+            vae_adapter._impl, "_VAE_CONDITION_ENCODE_LOCK", guard
         ):
             video.decode_base(torch.zeros(1, 24, 1, 1, 1))
             audio.decode_native(torch.zeros(2, 32, 1))

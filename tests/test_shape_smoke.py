@@ -11,13 +11,17 @@ HAS_TORCH = importlib.util.find_spec("torch") is not None
 class PackingToSampleShapeSmoke(unittest.TestCase):
     @contextmanager
     def _cpu_sampler(self, sampling):
+        # sample_h3 的全局命名空间在 runtime.sampler_core；sampling 只是 facade，
+        # patch 它不会影响实际被调用的名字
+        from minimax_h3_nodes.runtime import sampler_core
+
         passthrough = lambda value, **_kwargs: dict(value)
         with (
-            mock.patch.object(sampling, "_require_accelerated_sampler_device", return_value=None),
-            mock.patch.object(sampling, "validate_conditioning", side_effect=passthrough),
-            mock.patch.object(sampling, "validate_av_latent", side_effect=passthrough),
-            mock.patch.object(sampling, "validate_conditioning_v2", side_effect=passthrough),
-            mock.patch.object(sampling, "validate_av_latent_v2", side_effect=passthrough),
+            mock.patch.object(sampler_core, "_require_accelerated_sampler_device", return_value=None),
+            mock.patch.object(sampler_core, "validate_conditioning", side_effect=passthrough),
+            mock.patch.object(sampler_core, "validate_av_latent", side_effect=passthrough),
+            mock.patch.object(sampler_core, "validate_conditioning_v2", side_effect=passthrough),
+            mock.patch.object(sampler_core, "validate_av_latent_v2", side_effect=passthrough),
         ):
             yield
 
@@ -27,7 +31,9 @@ class PackingToSampleShapeSmoke(unittest.TestCase):
         import minimax_h3_nodes.sampling as sampling
 
         latent_t, latent_h, latent_w, audio_t = 1, 2, 2, 2
-        prompt = torch.randn(3, 8)
+        # 宽度必须是 H3 文本编码器（Qwen3-VL-32B）的真实隐层 5120；
+        # packing 的 _normalise_prompt_embeddings 按合同硬性校验，玩具宽度会被拒
+        prompt = torch.randn(3, 5120)
         packed = build_t2va_packed_conditioning(
             prompt, latent_t=latent_t, latent_h=latent_h, latent_w=latent_w, audio_t=audio_t,
         )

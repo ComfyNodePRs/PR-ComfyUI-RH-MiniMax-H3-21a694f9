@@ -1,9 +1,34 @@
 import ast
+import os
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def setUpModule():
+    """隔离宿主机上的真实 H3 权重。
+
+    ``_selector_to_component_dirname`` 与 loader 的 COMBO 枚举都会探真实文件
+    系统；``_model_bucket_paths`` 无条件带上 ``RH_GLOBAL_MODELS_DIR``。装了真
+    模型的机器上，解析会命中那份真实布局而非本用例预期的规范映射。
+    """
+
+    global _GLOBAL_DIR_PATCH, _EMPTY_GLOBAL_DIR
+    _EMPTY_GLOBAL_DIR = tempfile.TemporaryDirectory()
+    _GLOBAL_DIR_PATCH = mock.patch.dict(
+        os.environ,
+        {"MINIMAX_H3_GLOBAL_MODELS_DIR": _EMPTY_GLOBAL_DIR.name},
+    )
+    _GLOBAL_DIR_PATCH.start()
+
+
+def tearDownModule():
+    _GLOBAL_DIR_PATCH.stop()
+    _EMPTY_GLOBAL_DIR.cleanup()
 
 
 def _imports(path: Path):
@@ -148,17 +173,22 @@ class StaticTests(unittest.TestCase):
             ),
             True,
         )
+        # 扁平单文件权重不带 sidecar，按设计映射到"带 config.json 的 release
+        # 目录"（transformer），而不是 INT8 组件目录名。见 _KIND_CONFIG_DIRNAMES：
+        # transformer 只有 ("transformer",) 一个候选。这条断言写于扁平布局落地
+        # 之前（a0649ae），映射在 e2b17c1 改过，断言没跟上。
         self.assertEqual(
             _selector_to_component_dirname(int8_dit_filename("FL2VA"), "transformer"),
-            INT8_DIT_DIRNAME,
+            "transformer",
         )
         self.assertEqual(
             _selector_to_component_dirname(bf16_dit_model_name("FL2VA"), "transformer"),
             "transformer",
         )
+        # 同上：扁平 TE 权重映射到带 config 的 release 目录
         self.assertEqual(
             _selector_to_component_dirname(INT8_TE_FILENAME, "text_encoder"),
-            INT8_TE_DIRNAME,
+            "text_encoder",
         )
         self.assertEqual(
             _selector_to_component_dirname(VAE_MERGED_MODEL_NAME, "vae"),

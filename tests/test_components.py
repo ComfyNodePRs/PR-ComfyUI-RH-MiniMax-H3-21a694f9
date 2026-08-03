@@ -1,9 +1,33 @@
 import json
+import os
 import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from unittest import mock
+
+
+def setUpModule():
+    """把 RH 全局 NFS 模型目录指向空目录，隔离宿主机上的真实模型。
+
+    ``_model_bucket_paths`` 无条件把 ``RH_GLOBAL_MODELS_DIR``（默认
+    ``/data/ComfyUI/global/models``）加入候选，与 ``folder_paths`` 是否被 mock
+    无关。在装有真实 H3 权重的机器上跑测试时，解析会命中那份真模型而不是
+    fixture 的 tempdir。``MINIMAX_H3_GLOBAL_MODELS_DIR`` 是代码已有的出口。
+    """
+
+    global _GLOBAL_DIR_PATCH, _EMPTY_GLOBAL_DIR
+    _EMPTY_GLOBAL_DIR = tempfile.TemporaryDirectory()
+    _GLOBAL_DIR_PATCH = mock.patch.dict(
+        os.environ,
+        {"MINIMAX_H3_GLOBAL_MODELS_DIR": _EMPTY_GLOBAL_DIR.name},
+    )
+    _GLOBAL_DIR_PATCH.start()
+
+
+def tearDownModule():
+    _GLOBAL_DIR_PATCH.stop()
+    _EMPTY_GLOBAL_DIR.cleanup()
 
 from minimax_h3_nodes.runtime.components import _impl as components_module
 from minimax_h3_nodes.runtime.components import (

@@ -90,7 +90,21 @@ class TorchRuntimeTests(unittest.TestCase):
         self.assertFalse(_flush_linear(plain, "x.", plain_bag, torch.device("cpu")))
         self.assertTrue(torch.equal(plain.weight, plain_bag["weight"]))
         self.assertTrue(torch.equal(plain.bias, plain_bag["bias"]))
+        # 形状守卫刻意排在量化守卫之前（见 _flush_linear 注释），所以要真正
+        # 触达 "quantized entry matched to plain nn.Linear"，bag 的形状必须
+        # 先与这个 plain Linear 对齐；否则只会撞上 shape mismatch，该守卫从
+        # 未被覆盖
+        plain_quant_bag = {
+            "weight": torch.randint(-127, 128, (3, 4), dtype=torch.int8),
+            "weight_scale": torch.ones(3, 1, dtype=torch.float32),
+            "comfy_quant": marker,
+            "bias": torch.zeros(3, dtype=torch.float32),
+        }
         with self.assertRaisesRegex(H3ComponentError, "plain nn.Linear"):
+            _flush_linear(plain, "x.", plain_quant_bag, torch.device("cpu"))
+
+        # 形状不符仍必须被更早的守卫拦下
+        with self.assertRaisesRegex(H3ComponentError, "Shape mismatch"):
             _flush_linear(plain, "x.", dict(bag), torch.device("cpu"))
 
     @unittest.skipUnless(HAS_COMFY, "requires ComfyUI quantized ops")
@@ -289,7 +303,23 @@ class TorchRuntimeTests(unittest.TestCase):
 
         # Comfy owns the patcher's physical residency, but the handle's compute
         # marker is session-scoped and must not survive an offload boundary.
-        handle.model_patcher = object()
+        #
+        # 这里必须是最小可用的 patcher 契约而不是裸 object()：ComfyUI 的
+        # unload_model_and_clones 会调 model.get_nested_additional_models()，
+        # 裸对象会让卸载抛错，而我们的代码在卸载失败时按设计回退到 detach()。
+        # 给出 detach 才能覆盖这条回退路径，也才是真实 ModelPatcher 的形状。
+        class FakePatcher:
+            def __init__(self):
+                self.detached = False
+
+            def loaded_size(self):
+                return 0
+
+            def detach(self):
+                self.detached = True
+
+        patcher = FakePatcher()
+        handle.model_patcher = patcher
         object.__setattr__(model, "_h3_compute_device", torch.device("cuda:0"))
         handle.offload_after_inference()
         self.assertFalse(hasattr(model, "_h3_compute_device"))

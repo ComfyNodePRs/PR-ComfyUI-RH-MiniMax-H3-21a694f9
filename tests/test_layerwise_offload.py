@@ -38,8 +38,21 @@ class TestLayerwiseOffload(unittest.TestCase):
         self.assertTrue(mgr._enabled)
         self.assertTrue(all(p.device.type == "cpu" for p in model.head.parameters()))
         y = model(torch.randn(2, 4)); self.assertEqual(tuple(y.shape), (2, 4))
-        self.assertEqual(mgr._gpu, set())  # post-hook 释放后不应残留
+        # 末层 pre-hook 的环绕预取（j % num_layers）会在异步侧流上把下一次
+        # forward 的头部 block 提前搬好，使下一步的同步 prepare() 变成空操作。
+        # 所以 forward 结束后残留的不是 0，而恰好是这个预热窗口。
+        warm = set(range(mgr.prefetch))
+        self.assertTrue(
+            mgr._gpu <= warm, f"残留超出预热窗口：{mgr._gpu} ⊄ {warm}"
+        )
+        # 真正要防的是泄漏：反复 forward 不能让常驻集增长
+        for _ in range(3):
+            model(torch.randn(2, 4))
+        self.assertTrue(
+            mgr._gpu <= warm, f"多次 forward 后常驻集增长：{mgr._gpu}"
+        )
         mgr.disable(); self.assertFalse(mgr._enabled)
+        self.assertEqual(mgr._gpu, set())  # disable 必须清空
 
     def test_layerwise_auto_off_when_full_reside_fits(self):
         handle = _bf16_handle()
