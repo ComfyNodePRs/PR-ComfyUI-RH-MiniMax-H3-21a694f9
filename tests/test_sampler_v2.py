@@ -13,16 +13,20 @@ class ConditionalSamplerTests(unittest.TestCase):
     def _tiny_runtime(self, sampling):
         """Bypass production geometry/device gates for tiny CPU sampler tests."""
 
+        # sample_h3 的全局命名空间在 runtime.sampler_core；patch facade 不生效
+        from minimax_h3_nodes.runtime import sampler_core
+
         passthrough = lambda value, **_kwargs: dict(value)
         with (
             mock.patch.object(
-                sampling, "_require_accelerated_sampler_device", return_value=None
+                sampler_core, "_require_accelerated_sampler_device",
+                return_value=None,
             ),
             mock.patch.object(
-                sampling, "validate_conditioning_v2", side_effect=passthrough
+                sampler_core, "validate_conditioning_v2", side_effect=passthrough
             ),
             mock.patch.object(
-                sampling, "validate_av_latent_v2", side_effect=passthrough
+                sampler_core, "validate_av_latent_v2", side_effect=passthrough
             ),
         ):
             yield
@@ -413,6 +417,8 @@ class ConditionalSamplerTests(unittest.TestCase):
                 audio_count = int(kwargs["update_audio_mask"].numel())
                 return torch.zeros(video_count, 96), torch.zeros(audio_count, 32)
 
+        from minimax_h3_nodes.runtime import sampler_core
+
         real_euler = sampling.euler_eta0_step
 
         def corrupt_video_target(state, denoised, **kwargs):
@@ -425,7 +431,7 @@ class ConditionalSamplerTests(unittest.TestCase):
         with (
             self._tiny_runtime(sampling),
             mock.patch.object(
-                sampling, "euler_eta0_step", side_effect=corrupt_video_target
+                sampler_core, "euler_eta0_step", side_effect=corrupt_video_target
             ),
         ):
             with self.assertRaisesRegex(
