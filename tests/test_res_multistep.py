@@ -319,6 +319,36 @@ class ResMultistepSampleH3Tests(unittest.TestCase):
                 )
         self.assertEqual(prep.call_args.kwargs.get("accel"), "off")
 
+    def test_accel_honoured_when_explicitly_allowed(self):
+        """allow_accel_with_res_multistep=True 时不再强制 off（用户自担风险）。"""
+        from minimax_h3_nodes.runtime import sampler_core
+
+        import minimax_h3_nodes.sampling as sampling
+
+        packed, conditioning, av_latent = self._fixture()
+        model = self._ZeroVelocity()
+        with self._tiny_runtime(sampling):
+            with mock.patch.object(
+                sampler_core, "_prepare_accel_for_sample", wraps=None
+            ) as prep:
+                prep.return_value = None
+                sampling.sample_h3(
+                    transformer=model,
+                    conditioning=conditioning,
+                    av_latent=av_latent,
+                    packed=packed,
+                    seed=7,
+                    sigma_points=4,
+                    video_shift=12.0,
+                    audio_shift=3.0,
+                    sampler_mode="res_multistep",
+                    accel="minimax-h3-velocity-cache-v1",
+                    allow_accel_with_res_multistep=True,
+                )
+        self.assertEqual(
+            prep.call_args.kwargs.get("accel"), "minimax-h3-velocity-cache-v1"
+        )
+
     def test_unknown_sampler_mode_rejected(self):
         import minimax_h3_nodes.sampling as sampling
 

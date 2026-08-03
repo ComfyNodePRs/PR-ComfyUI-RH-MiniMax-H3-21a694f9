@@ -27,6 +27,7 @@
 | `cache_dit_mc` | 2 | 仅 `accel=manual-cache-dit` |
 | `cache_dit_warmup` | 4 | 仅 `accel=manual-cache-dit` |
 | `velocity_stride` | 4 | 仅 `accel=manual-velocity` |
+| `allow_accel_with_res_multistep` | `false` | 仅 `sampler_mode=res_multistep`，见第二节 |
 
 ---
 
@@ -42,7 +43,7 @@ H3 的视频和音频跑在**不同的 shift 调度**上。两种模式都让每
 | DiT 次数 | 49 | 20 |
 | denoise 循环 | 248.7s | **101.2s**（2.46×） |
 | 端到端 | 549s | **406s**（1.35×） |
-| `accel` | 可用 | **强制 off** |
+| `accel` | 可用 | 默认 off，可显式打开 |
 
 > 实测条件：单卡，t2va，832×480，125 帧，两次均为热态。同 seed 逐帧比对无
 > 可见质量退化（PSNR 26.3 dB —— 不同采样器走不同轨迹到达不同的有效解，该值
@@ -58,11 +59,8 @@ H3 的视频和音频跑在**不同的 shift 调度**上。两种模式都让每
 所以 20 步的累积误差大致相当于 Euler 的 40–50 步。同一份权重，**不需要重新
 量化**。
 
-**为什么强制 `accel=off`**：velocity-cache 与 Cache-DiT 的档位都按 50 步标定，
-20 步上再叠加跳步会过度近似。切到 `res_multistep` 时若原本选了别的 accel，
-日志会提示已强制关闭。
-
-这条限制**已实测验证**。临时放开后叠加 velocity-cache（同 seed，对比 euler-50
+**为什么默认关掉 `accel`**：velocity-cache 与 Cache-DiT 的档位都按 50 步标定，
+二阶采样步数少，跳步的余量也小。实测叠加 velocity-cache（同 seed，对比 euler-50
 基准）：
 
 | 配置 | DiT 次数 | denoise | 端到端 | PSNR |
@@ -72,12 +70,25 @@ H3 的视频和音频跑在**不同的 shift 调度**上。两种模式都让每
 | `euler` 50 + velocity stride4 | 14/49 | 70.9s | 501s | 24.1 dB |
 | `res_multistep` 21 + velocity stride2 | 11/20 | 55.8s | 304s | **21.0 dB** |
 | `res_multistep` 21 + velocity stride4 | 7/20 | 35.5s | 176s | **15.3 dB** |
+| `res_multistep` 31 + velocity stride2 | 16/30 | 81.1s | — | 24.2 dB |
+| `res_multistep` 41 + velocity stride4 | 12/40 | 60.6s | — | 20.6 dB |
 
-时间确实还能再降，但画面撑不住：stride2 已经**换了场景**（不是噪声差异，是
-另一条街），stride4 出现振铃伪影与色带、结构瓦解。20 步本身余量就小，再跳掉
-45%–65% 的 DiT 调用没有回旋空间。
+（端到端一栏留空处为热态差异过大、不可横比；请以 denoise 与 DiT 次数为准。）
 
-所以这条限制不提供绕过开关。要更快就降 `sigma_points`，不要叠 accel。
+**21 点下叠加会明显劣化**：stride2 已经换了场景（不是噪声差异），stride4 出现
+振铃伪影与色带。20 步本身余量就小，再跳掉 45%–65% 的 DiT 调用没有回旋空间。
+
+**但加步数能救回来**：31 点叠 stride 2 用 16 次 DiT 拿到 24.2 dB，画面完全可用。
+所以限制不是硬性的——节点上有 `allow_accel_with_res_multistep`（默认关闭）可以
+显式打开。
+
+只是**它并不比 euler + velocity 划算**：同为 24 dB 档，`euler`-50 + stride 4 只
+要 14 次 DiT / 70.9s，而 `res_multistep`-31 + stride 2 要 16 次 / 81.1s。原因是
+二阶积分器的优势在于每步走得更准，而 velocity-cache 是整步跳过——跳掉的步越多，
+二阶的精度优势越没机会兑现，两种加速在争同一份预算。
+
+所以：要最好的质量成本比，用 `res_multistep` 单独（20 次 / 26.3 dB）；要再快，
+走 `euler` + velocity。叠加只在你已经熟悉两边旋钮、并愿意自己调步数时才有意义。
 
 ### 怎么选
 
@@ -197,7 +208,9 @@ accel        = minimax-h3-velocity-cache-v1
 仅在 1344×768 / 124 帧 / shift 12·3 下可用，其它参数会被拒绝。
 LPIPS 0.426 意味着与基准差异已相当可见。
 
-不要试图用 `res_multistep` + accel 来叠加提速——实测画面会崩，见第二节表格。
+**叠加 `res_multistep` + accel**：打开 `allow_accel_with_res_multistep` 即可，
+但务必同时调高 `sigma_points`（21 点下会崩；31 点叠 stride 2 才可用）。同等画质
+下并不比 `euler` + velocity 省，见第二节表格。
 
 **给视频配音（V2A）**
 ```
