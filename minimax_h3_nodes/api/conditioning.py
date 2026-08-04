@@ -1,6 +1,15 @@
 """Conditioning 节点。"""
 from __future__ import annotations
+import hashlib
 from ._shared import *  # noqa: F403
+
+
+def _prepared_image_fingerprint(image: Any) -> str:
+    digest = hashlib.sha256()
+    digest.update(str(image.mode).encode())
+    digest.update(str(image.size).encode())
+    digest.update(image.tobytes())
+    return digest.hexdigest()
 
 class MiniMaxH3FL2VAFirstFrameCondition:
     """Create the only valid first-only or first+last FL2VA signatures."""
@@ -217,18 +226,19 @@ class MiniMaxH3FL2VAEncode:
             ("text_encoder", text_wrapper), ("vae", vae_wrapper)
         )
         prepared_images = []
+        prepared_fingerprints = []
         media = _runtime_module("media_conditioning")
         for ordinal, item in enumerate(clean_keyframes):
             _check_interrupted()
             source = _image_tensor_to_pil(item["media"], f"keyframes[{ordinal}]")
-            prepared_images.append(
-                media.prepare_fl_keyframe_canvas(
-                    source,
-                    target_width=int(clean_target["width"]),
-                    target_height=int(clean_target["height"]),
-                    keyframe_ordinal=ordinal,
-                )
+            prepared = media.prepare_fl_keyframe_canvas(
+                source,
+                target_width=int(clean_target["width"]),
+                target_height=int(clean_target["height"]),
+                keyframe_ordinal=ordinal,
             )
+            prepared_images.append(prepared)
+            prepared_fingerprints.append(_prepared_image_fingerprint(prepared))
             progress_current += 1
             _advance_progress(progress, progress_current, progress_total)
 
@@ -249,7 +259,7 @@ class MiniMaxH3FL2VAEncode:
             task=H3_TASK_FL2VA,
             prompt=prompt,
             images=prepared_images,
-            cache_parts=(target_fp, *(int(k["resolved_frame_index"]) for k in clean_keyframes)),
+            cache_parts=(target_fp, *prepared_fingerprints, *(int(k["resolved_frame_index"]) for k in clean_keyframes)),
             te_fingerprint=te_fp,
         )
         progress_current += 1
@@ -273,6 +283,7 @@ class MiniMaxH3FL2VAEncode:
                         condition_index=index,
                         kind="image",
                         process_image=True,
+                        material_fingerprint=prepared_fingerprints[index],
                         semantic_frame_index=int(item["frame_index"]),
                         resolved_frame_index=int(item["resolved_frame_index"]),
                         target_fingerprint=target_fp,
