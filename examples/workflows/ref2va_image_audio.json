@@ -434,6 +434,12 @@
           "name": "av_latent",
           "type": "MINIMAX_H3_AV_LATENT",
           "link": 4
+        },
+        {
+          "name": "sampler_config",
+          "type": "MINIMAX_H3_SAMPLER_CONFIG",
+          "link": null,
+          "shape": 7
         }
       ],
       "outputs": [

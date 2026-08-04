@@ -156,6 +156,111 @@ class MiniMaxH3EmptyAVLatent:
         )
 
 
+class MiniMaxH3SamplerConfig:
+    """Optional sampler knobs carried over a link instead of widgets.
+
+    The sampler's ``widgets_values`` is a positional array, so adding a widget
+    there shifts every existing workflow.  Knobs added here travel as a linked
+    object and leave that serialisation untouched.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "sparse_attention": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": "实验性 Sol-Attn 稀疏注意力；Triton 不可用时回落 dense。",
+                    },
+                ),
+                "sparse_tau": (
+                    "FLOAT",
+                    {
+                        "default": 1.2,
+                        "min": 0.0,
+                        "max": 4.0,
+                        "step": 0.05,
+                        "tooltip": "阈值 β，越大越稀疏。",
+                    },
+                ),
+                "sparse_start_percent": (
+                    "FLOAT",
+                    {
+                        "default": 0.2,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "step": 0.01,
+                        "tooltip": "此进度前跑 dense。",
+                    },
+                ),
+                "sparse_end_percent": (
+                    "FLOAT",
+                    {
+                        "default": 0.9,
+                        "min": 0.0,
+                        "max": 1.0,
+                        "step": 0.01,
+                        "tooltip": "此进度后跑 dense。",
+                    },
+                ),
+                "sparse_min_tokens": (
+                    "INT",
+                    {
+                        "default": 4096,
+                        "min": 0,
+                        "max": 1 << 20,
+                        "step": 512,
+                        "tooltip": "短于此长度保持 dense。",
+                    },
+                ),
+            },
+            "optional": {
+                "sparse_kernel_path": (
+                    "STRING",
+                    {
+                        "default": "",
+                        "tooltip": "开发用：改从该目录加载 solattn 包；留空用自带内核。",
+                    },
+                ),
+            },
+        }
+
+    RETURN_TYPES = (SAMPLER_CONFIG_TYPE,)
+    RETURN_NAMES = ("sampler_config",)
+    FUNCTION = "build"
+    CATEGORY = f"{CATEGORY}/sampling"
+
+    def build(
+        self,
+        sparse_attention: bool,
+        sparse_tau: float,
+        sparse_start_percent: float,
+        sparse_end_percent: float,
+        sparse_min_tokens: int,
+        sparse_kernel_path: str = "",
+    ):
+        if sparse_start_percent >= sparse_end_percent:
+            raise ValueError(
+                "sparse_start_percent 必须小于 sparse_end_percent："
+                f"{sparse_start_percent} >= {sparse_end_percent}"
+            )
+        return (
+            {
+                "schema": SAMPLER_CONFIG_TYPE,
+                "sparse_attention": {
+                    "enabled": bool(sparse_attention),
+                    "tau": float(sparse_tau),
+                    "start_percent": float(sparse_start_percent),
+                    "end_percent": float(sparse_end_percent),
+                    "min_tokens": int(sparse_min_tokens),
+                    "kernel_path": str(sparse_kernel_path).strip(),
+                },
+            },
+        )
+
+
 class MiniMaxH3DualSigmaSampler:
     """Task-aware dual-sigma sampler; standard KSampler cannot express H3 state."""
 
@@ -291,6 +396,12 @@ class MiniMaxH3DualSigmaSampler:
                         ),
                     },
                 ),
+                # A link input stays out of widgets_values, so knobs can be added
+                # to the config node without shifting existing workflows.
+                "sampler_config": (
+                    SAMPLER_CONFIG_TYPE,
+                    {"tooltip": "可选；不接时全部走默认。"},
+                ),
             },
         }
 
@@ -316,6 +427,7 @@ class MiniMaxH3DualSigmaSampler:
         velocity_stride: int = VELOCITY_STRIDE,
         sampler_mode: str = SAMPLER_MODE_EULER,
         allow_accel_with_res_multistep: bool = False,
+        sampler_config: Mapping[str, Any] | None = None,
     ):
         is_v2 = (
             isinstance(conditioning, Mapping)
@@ -414,6 +526,7 @@ class MiniMaxH3DualSigmaSampler:
                 cache_dit_mc=int(cache_dit_mc),
                 cache_dit_warmup=int(cache_dit_warmup),
                 velocity_stride=int(velocity_stride),
+                sampler_config=sampler_config,
                 telemetry=tel,
             )
         residency = getattr(handle, "residency_mode", None) or getattr(

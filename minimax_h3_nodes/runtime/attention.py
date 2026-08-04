@@ -44,6 +44,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from . import solattn_experimental
 from .h3_settings import (
     DIT_DEBUG_STRUCTURE_CHECKS,
     OPT_PREPARED_STRUCTURE,
@@ -332,6 +333,9 @@ def sdpa_varlen_attention(
     segments = [(start, stop) for start, stop in zip(bounds[:-1], bounds[1:]) if stop > start]
     # 单 document（或仅一段非空）快路径：一次 SDPA，无 output 切片回填循环
     if len(segments) == 1 and segments[0] == (0, rows):
+        sparse = solattn_experimental.maybe_attention(query, key, value, softmax_scale)
+        if sparse is not None:
+            return sparse
         attended = F.scaled_dot_product_attention(
             query.transpose(0, 1).unsqueeze(0),
             key.transpose(0, 1).unsqueeze(0),
@@ -344,6 +348,16 @@ def sdpa_varlen_attention(
 
     output = torch.empty_like(query)
     for start, stop in segments:
+        if start == 0:
+            # Bucket alignment splits the sequence into a live document plus a
+            # pad segment; only the first carries the rows Sol-Attn can map.
+            sparse = solattn_experimental.maybe_attention(
+                query[start:stop], key[start:stop], value[start:stop],
+                softmax_scale,
+            )
+            if sparse is not None:
+                output[start:stop] = sparse
+                continue
         q_segment = query[start:stop].transpose(0, 1).unsqueeze(0)
         k_segment = key[start:stop].transpose(0, 1).unsqueeze(0)
         v_segment = value[start:stop].transpose(0, 1).unsqueeze(0)

@@ -38,6 +38,7 @@ from .api.sampling_nodes import (
     MiniMaxH3EmptyAVLatent,
     MiniMaxH3EncodeVideoAVLatent,
     MiniMaxH3FrameRate,
+    MiniMaxH3SamplerConfig,
     MiniMaxH3SeparateAVLatent,
 )
 from .api.decode import MiniMaxH3DecodeAV
@@ -69,6 +70,7 @@ NODE_CLASS_MAPPINGS = {
     "RHMiniMaxH3CombineAVLatent": MiniMaxH3CombineAVLatent,
     "RHMiniMaxH3EncodeVideoAVLatent": MiniMaxH3EncodeVideoAVLatent,
     "RHMiniMaxH3FrameRate": MiniMaxH3FrameRate,
+    "RHMiniMaxH3SamplerConfig": MiniMaxH3SamplerConfig,
     "RHMiniMaxH3DualSigmaSampler": MiniMaxH3DualSigmaSampler,
     "RHMiniMaxH3DecodeAV": MiniMaxH3DecodeAV,
 }
@@ -102,6 +104,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "RHMiniMaxH3CombineAVLatent": "RunningHub MiniMax H3 Combine AV Latent",
     "RHMiniMaxH3EncodeVideoAVLatent": "RunningHub MiniMax H3 Encode Video → AV Latent",
     "RHMiniMaxH3FrameRate": "RunningHub MiniMax H3 Frame Rate (Experimental)",
+    "RHMiniMaxH3SamplerConfig": "RunningHub MiniMax H3 Sampler Config (Experimental)",
     "RHMiniMaxH3DualSigmaSampler": "RunningHub MiniMax H3 Dual Sigma Sampler",
     "RHMiniMaxH3DecodeAV": "RunningHub MiniMax H3 Decode Video + Audio",
 }

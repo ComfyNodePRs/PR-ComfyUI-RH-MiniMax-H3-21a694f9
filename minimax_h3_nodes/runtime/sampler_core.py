@@ -30,6 +30,7 @@ from ..contracts import (
     validate_sigma_request,
     validate_task_partition,
 )
+from . import solattn_experimental
 
 LOGGER = logging.getLogger("MiniMaxH3.sampling")
 
@@ -1383,6 +1384,7 @@ def sample_h3(
     cache_dit_mc: int | None = None,
     cache_dit_warmup: int | None = None,
     velocity_stride: int | None = None,
+    sampler_config: Mapping[str, Any] | None = None,
     telemetry: Any | None = None,
 ) -> dict[str, Any]:
     """Run task-neutral H3 denoising with frozen visual/audio anchors.
@@ -1453,6 +1455,11 @@ def sample_h3(
             transformer=transformer,
         )
         _validate_conditional_layout(branch, allow_frozen_video=v2a)
+        solattn_experimental.begin_sampling(
+            branch,
+            config=(sampler_config or {}).get("sparse_attention")
+            if isinstance(sampler_config, Mapping) else None,
+        )
 
     if v2a:
         # 无 video target noise；形状校验用 0 行
@@ -1732,6 +1739,7 @@ def sample_h3(
     old_denoised_audio: Any = None
     with tel.stage("denoise_loop"):
         for step in range(total):
+            solattn_experimental.set_step_fraction(step / max(total, 1))
             if check_cancelled is not None:
                 check_cancelled()
             if tel.aborted_reason:
@@ -1837,6 +1845,7 @@ def sample_h3(
             if progress is not None:
                 progress(step + 1, total)
 
+    solattn_experimental.end_sampling()
     _log_accel_step_stats(velocity_rt, total=total, dit_calls=dit_counter[0])
     # Never leak condition rows into the native target latents sent to VAE.
     target_audio_rows = audio_rows[audio_update].to(device="cpu")

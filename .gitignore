@@ -10,3 +10,9 @@ test_outputs/
 *.pyc
 *.pyo
 .env
+
+# Windows 下载附带的备用数据流，提交后会让 Windows 端 git clone 直接失败
+*Zone.Identifier
+
+# 飞书导出的使用手册与素材：体积大且非仓库产物
+examples/workflows/🐚MiniMax H3 模型 - 使用手册/

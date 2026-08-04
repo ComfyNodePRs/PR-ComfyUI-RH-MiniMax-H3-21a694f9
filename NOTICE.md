@@ -25,3 +25,18 @@ licence and confidentiality terms that apply to their checkpoint files.
 
 ComfyUI and Transformers are runtime dependencies/interfaces; their source code
 is not bundled in this archive.
+
+## Sol-Attn sparse-attention kernels
+
+`minimax_h3_nodes/vendor/solattn/` contains Triton forward kernels for Sol-Attn,
+an inference-only sparse-attention method:
+
+- source package: `kijai/ComfyUI-SolAttn_triton`
+- baseline commit: `acfe1cfb4905` (2026-08-03)
+- method: Sol-Attn, arXiv 2607.24027 (NVlabs / MIT Han Lab)
+
+The kernels are used unmodified; only the package `__init__` and the call-site
+integration are ours. NVIDIA's own release ships CuTe DSL kernels limited to
+SM90/SM100; this Triton rewrite is what makes the method usable on SM120
+(workstation Blackwell). Triton is an optional dependency — when it is absent
+or the kernel fails to load, the sampler falls back to dense SDPA.
