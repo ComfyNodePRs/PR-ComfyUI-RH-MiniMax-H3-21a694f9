@@ -177,8 +177,8 @@ Taylor 外推。越大越快越糙。
 | `true`（默认） | 正常生成，视频和音频都去噪 |
 | `false` | **V2A 模式**：把 `av_latent.video` 当作干净视觉条件，只生成音频 |
 
-`false` 要求 T2VA 布局且 video 不是全零 —— 用 `Encode Video → AV Latent` 或
-`Combine AV Latent` 把真实视频填进去。
+`false` 要求 T2VA 布局且 video 不是全零 —— 用 `Encode Video → AV Latent` 从
+像素编码，或用 `Separate AV Latent` 取出上一次生成结果的视频壳。
 
 ---
 

@@ -33,7 +33,6 @@ from .api.conditioning import (
     MiniMaxH3UnsupportedConditioning,
 )
 from .api.sampling_nodes import (
-    MiniMaxH3CombineAVLatent,
     MiniMaxH3DualSigmaSampler,
     MiniMaxH3EmptyAVLatent,
     MiniMaxH3EncodeVideoAVLatent,
@@ -67,7 +66,6 @@ NODE_CLASS_MAPPINGS = {
     "RHMiniMaxH3UnsupportedConditioning": MiniMaxH3UnsupportedConditioning,
     "RHMiniMaxH3EmptyAVLatent": MiniMaxH3EmptyAVLatent,
     "RHMiniMaxH3SeparateAVLatent": MiniMaxH3SeparateAVLatent,
-    "RHMiniMaxH3CombineAVLatent": MiniMaxH3CombineAVLatent,
     "RHMiniMaxH3EncodeVideoAVLatent": MiniMaxH3EncodeVideoAVLatent,
     "RHMiniMaxH3FrameRate": MiniMaxH3FrameRate,
     "RHMiniMaxH3SamplerConfig": MiniMaxH3SamplerConfig,
@@ -101,7 +99,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     ),
     "RHMiniMaxH3EmptyAVLatent": "RunningHub MiniMax H3 Empty AV Latent",
     "RHMiniMaxH3SeparateAVLatent": "RunningHub MiniMax H3 Separate AV Latent",
-    "RHMiniMaxH3CombineAVLatent": "RunningHub MiniMax H3 Combine AV Latent",
     "RHMiniMaxH3EncodeVideoAVLatent": "RunningHub MiniMax H3 Encode Video → AV Latent",
     "RHMiniMaxH3FrameRate": "RunningHub MiniMax H3 Frame Rate (Experimental)",
     "RHMiniMaxH3SamplerConfig": "RunningHub MiniMax H3 Sampler Config (Experimental)",

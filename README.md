@@ -76,7 +76,6 @@ stores as `class_type` / `type`; the **display name** is what the canvas shows.
 |---|---|
 | `RHMiniMaxH3EmptyAVLatent` | RunningHub MiniMax H3 Empty AV Latent |
 | `RHMiniMaxH3SeparateAVLatent` | RunningHub MiniMax H3 Separate AV Latent |
-| `RHMiniMaxH3CombineAVLatent` | RunningHub MiniMax H3 Combine AV Latent |
 | `RHMiniMaxH3EncodeVideoAVLatent` | RunningHub MiniMax H3 Encode Video → AV Latent |
 
 **`RunningHub/MiniMax H3/sampling`**
@@ -340,7 +339,7 @@ Typical graph:
 
 1. `T2VA Target` + `Empty AV Latent`
 2. `Encode Video → AV Latent` (VAE + `IMAGE` frames aligned to target), or
-   `Separate` / `Combine AV Latent` to assemble a non-zero video shell
+   `Separate AV Latent` on an earlier generation to reuse its video shell
 3. `T2VA Text Encode` + `Dual Sigma Sampler` with `denoise_video=false`
 4. `Decode Video + Audio` (video is the input latent; audio is newly sampled)
 

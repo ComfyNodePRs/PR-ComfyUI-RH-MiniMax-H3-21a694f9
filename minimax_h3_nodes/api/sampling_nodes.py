@@ -224,6 +224,21 @@ class MiniMaxH3SamplerConfig:
                         "tooltip": "开发用：改从该目录加载 solattn 包；留空用自带内核。",
                     },
                 ),
+                # Appended after shipping; keep at the end so saved graphs align.
+                "sparse_int8_qk": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": "精确分支用 Sage 式 INT8 QK；tau≤1.5 时更快且质量无损。",
+                    },
+                ),
+                "dense_sage_attention": (
+                    "BOOLEAN",
+                    {
+                        "default": False,
+                        "tooltip": "稀疏窗口外的 dense 步改用 SageAttention；未安装时回落 SDPA。",
+                    },
+                ),
             },
         }
 
@@ -240,6 +255,8 @@ class MiniMaxH3SamplerConfig:
         sparse_end_percent: float,
         sparse_min_tokens: int,
         sparse_kernel_path: str = "",
+        sparse_int8_qk: bool = False,
+        dense_sage_attention: bool = False,
     ):
         if sparse_start_percent >= sparse_end_percent:
             raise ValueError(
@@ -256,6 +273,8 @@ class MiniMaxH3SamplerConfig:
                     "end_percent": float(sparse_end_percent),
                     "min_tokens": int(sparse_min_tokens),
                     "kernel_path": str(sparse_kernel_path).strip(),
+                    "int8_qk": bool(sparse_int8_qk),
+                    "dense_sage": bool(dense_sage_attention),
                 },
             },
         )
@@ -327,7 +346,7 @@ class MiniMaxH3DualSigmaSampler:
                         "tooltip": (
                             "False=V2A：av_latent.video 作干净视觉条件（timestep floor），"
                             "只去噪音频。要求 T2VA 布局且 video 非 Empty 全零；"
-                            "可用 Encode Video→AV Latent 或 Combine AV Latent 填入视频。"
+                            "可用 Encode Video→AV Latent 或 Separate AV Latent 填入视频。"
                         ),
                     },
                 ),
@@ -596,56 +615,6 @@ class MiniMaxH3SeparateAVLatent:  # 拆成「仅视频 / 仅音频」壳，便�
         return (
             _av_shell(clean, video=clean["video"], audio=z_a, sampled=False),
             _av_shell(clean, video=z_v, audio=clean["audio"], sampled=False),
-        )
-
-
-class MiniMaxH3CombineAVLatent:  # 合并视频/音频壳；形状必须同 target
-    @classmethod
-    def INPUT_TYPES(cls):
-        return {
-            "required": {
-                "video_av_latent": (AV_LATENT_TYPE,),
-                "audio_av_latent": (AV_LATENT_TYPE,),
-            }
-        }
-
-    RETURN_TYPES = (AV_LATENT_TYPE,)
-    RETURN_NAMES = ("av_latent",)
-    FUNCTION = "combine"
-    CATEGORY = f"{CATEGORY}/latent"
-
-    def combine(self, video_av_latent: Mapping[str, Any], audio_av_latent: Mapping[str, Any]):
-        is_v2 = (
-            isinstance(video_av_latent, Mapping)
-            and video_av_latent.get("schema") == H3_AV_LATENT_SCHEMA_V2
-        )
-        video_clean = (
-            validate_av_latent_v2(video_av_latent)
-            if is_v2
-            else validate_av_latent(video_av_latent)
-        )
-        audio_clean = (
-            validate_av_latent_v2(audio_av_latent, expected_task=str(video_clean["task"]))
-            if is_v2
-            else validate_av_latent(audio_av_latent)
-        )
-        if str(audio_clean["task"]) != str(video_clean["task"]):
-            raise ValueError("Combine AV：video/audio 壳 task 不一致")
-        vt, at = video_clean["target"], audio_clean["target"]
-        for key in (
-            "video_latent_t", "video_latent_h", "video_latent_w", "audio_latent_t",
-        ):
-            if int(vt[key]) != int(at[key]):
-                raise ValueError(f"Combine AV：target.{key} 不一致")
-        if float(video_clean["video"].detach().abs().max()) <= 0.0:
-            raise ValueError("Combine AV：video 壳不能是全零（请先 Encode Video→AV）")
-        return (
-            _av_shell(
-                video_clean,
-                video=video_clean["video"],
-                audio=audio_clean["audio"],
-                sampled=False,
-            ),
         )
 
 

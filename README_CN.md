@@ -74,7 +74,6 @@ pip install -r ComfyUI-RH-MiniMax-H3/requirements.txt
 |---|---|
 | `RHMiniMaxH3EmptyAVLatent` | RunningHub MiniMax H3 Empty AV Latent |
 | `RHMiniMaxH3SeparateAVLatent` | RunningHub MiniMax H3 Separate AV Latent |
-| `RHMiniMaxH3CombineAVLatent` | RunningHub MiniMax H3 Combine AV Latent |
 | `RHMiniMaxH3EncodeVideoAVLatent` | RunningHub MiniMax H3 Encode Video → AV Latent |
 
 **`RunningHub/MiniMax H3/sampling`**
@@ -300,7 +299,7 @@ Ref2VA 视频参考按官方路径规范为 24 fps，Qwen 展示序列再从该�
 
 1. `T2VA Target` + `Empty AV Latent`；
 2. `Encode Video → AV Latent`（VAE + 与 target 对齐的 `IMAGE` 帧序列）写入视频；
-   或用 `Separate` / `Combine AV Latent` 从已有 AV 壳拼出非空视频；
+   或用 `Separate AV Latent` 取出上一次生成结果的视频壳；
 3. `T2VA Text Encode` + `Dual Sigma Sampler`（`denoise_video=false`）；
 4. `Decode Video + Audio`（视频回传输入 latent，音频为新采样结果）。
 

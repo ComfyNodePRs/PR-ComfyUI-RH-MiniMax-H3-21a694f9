@@ -66,6 +66,40 @@ class SamplerConfigNodeTests(unittest.TestCase):
             solattn_experimental.maybe_attention(None, None, None, 1.0)
         )
 
+    def test_optional_widgets_keep_their_shipped_order(self):
+        """Knobs shipped after v1 must keep append order so saved graphs align.
+
+        New knobs go at the END of this list, never in the middle.
+        """
+
+        schema = MiniMaxH3SamplerConfig.INPUT_TYPES()
+        self.assertEqual(
+            list(schema["optional"]),
+            ["sparse_kernel_path", "sparse_int8_qk", "dense_sage_attention"],
+        )
+        self.assertFalse(schema["optional"]["sparse_int8_qk"][1]["default"])
+        self.assertFalse(schema["optional"]["dense_sage_attention"][1]["default"])
+
+    def test_int8_qk_selects_the_int8_kernel(self):
+        from minimax_h3_nodes.runtime import solattn_experimental
+
+        try:
+            from minimax_h3_nodes.vendor import solattn as vendored
+
+            solattn_experimental._state["kernel"] = None
+            self.assertIs(
+                solattn_experimental._load_kernel(int8_qk=True),
+                vendored.sol_attn_int8,
+            )
+            self.assertIs(
+                solattn_experimental._load_kernel(int8_qk=False),
+                vendored.sol_attn,
+            )
+        except ImportError as exc:
+            self.skipTest(f"triton unavailable: {exc}")
+        finally:
+            solattn_experimental._state["kernel"] = None
+
     def test_config_node_builds_disabled_payload_by_default(self):
         defaults = {
             name: spec[1]["default"]

@@ -14,6 +14,8 @@ CORE_TYPES = {
     "LoadImage",
     "LoadAudio",
     "LoadVideo",
+    "GetVideoComponents",
+    "ImageScale",
     "CreateVideo",
     "SaveVideo",
 }
@@ -25,6 +27,14 @@ EXPECTED = {
     "ref2va_image",
     "ref2va_image_audio",
     "ref2va_video_audio",
+    "v2a_all_options",
+}
+UNCOVERABLE = {
+    # Fail-closed placeholder that always raises; never valid in a runnable graph.
+    "RHMiniMaxH3UnsupportedConditioning",
+    # Its only real use is feeding one generation's video shell into a second
+    # V2A pass, which needs two samplers — too heavy to ship as an example.
+    "RHMiniMaxH3SeparateAVLatent",
 }
 
 
@@ -55,6 +65,82 @@ def _workflows():
 class ExampleWorkflowTests(unittest.TestCase):
     def test_every_task_type_and_variant_is_covered(self):
         self.assertEqual({name for name, _ in _workflows()}, EXPECTED)
+
+    def test_v2a_target_fits_a_typical_source_clip(self):
+        """V2A encode needs source frames >= target.frame_count.
+
+        frame_count aligns up to 17n+5, so asking for the source's own duration
+        always overshoots it.  Keep the shipped target short enough that a ~10s
+        clip still works.
+        """
+
+        from minimax_h3_nodes.contracts._impl import resolve_t2va_target_v2
+
+        workflow = dict(_workflows())["v2a_all_options"]
+        target = next(
+            node for node in workflow["nodes"]
+            if node["type"] == "RHMiniMaxH3T2VATarget"
+        )
+        ratio, duration, width, height = target["widgets_values"][:4]
+        resolved = resolve_t2va_target_v2(
+            aspect_ratio=ratio, duration_seconds=duration,
+            width=width, height=height,
+        )
+        self.assertLessEqual(int(resolved["frame_count"]), 226)
+
+    def test_v2a_scales_frames_before_encoding(self):
+        """Encode crops instead of resizing, so frames must be pre-scaled."""
+
+        workflow = dict(_workflows())["v2a_all_options"]
+        by_id = {node["id"]: node for node in workflow["nodes"]}
+        encode = next(
+            node for node in workflow["nodes"]
+            if node["type"] == "RHMiniMaxH3EncodeVideoAVLatent"
+        )
+        source = by_id[self._source_of(workflow, encode, "frames")]
+        self.assertEqual(source["type"], "ImageScale")
+
+        target = next(
+            node for node in workflow["nodes"]
+            if node["type"] == "RHMiniMaxH3T2VATarget"
+        )
+        _method, scale_w, scale_h, _crop = source["widgets_values"]
+        self.assertEqual([scale_w, scale_h], target["widgets_values"][2:4])
+
+    def test_decode_is_fed_by_a_sampler(self):
+        """Separate/Combine stamp sampled=False, so DecodeAV rejects them.
+
+        Those two build sampler *inputs* only; routing either into DecodeAV
+        fails at runtime with "输入仍是空 latent".
+        """
+
+        from minimax_h3_nodes.nodes import NODE_CLASS_MAPPINGS
+
+        shell_builders = {
+            "RHMiniMaxH3SeparateAVLatent",
+            "RHMiniMaxH3EncodeVideoAVLatent",
+            "RHMiniMaxH3EmptyAVLatent",
+        }
+        self.assertLessEqual(shell_builders, set(NODE_CLASS_MAPPINGS))
+        for name, workflow in _workflows():
+            by_id = {node["id"]: node for node in workflow["nodes"]}
+            for node in workflow["nodes"]:
+                if node["type"] != "RHMiniMaxH3DecodeAV":
+                    continue
+                source = by_id[self._source_of(workflow, node, "sampled_av_latent")]
+                with self.subTest(workflow=name):
+                    self.assertNotIn(source["type"], shell_builders)
+                    self.assertEqual(
+                        source["type"], "RHMiniMaxH3DualSigmaSampler"
+                    )
+
+    def test_every_node_appears_in_some_example(self):
+        from minimax_h3_nodes.nodes import NODE_CLASS_MAPPINGS
+
+        used = {
+            node["type"] for _, workflow in _workflows() for node in workflow["nodes"]
+        }
+        self.assertEqual(set(NODE_CLASS_MAPPINGS) - used - UNCOVERABLE, set())
 
     def test_h3_nodes_match_their_input_types(self):
         from minimax_h3_nodes.nodes import NODE_CLASS_MAPPINGS
@@ -141,6 +227,9 @@ class ExampleWorkflowTests(unittest.TestCase):
             types = {node["type"] for node in workflow["nodes"]}
             family = {
                 "t2va": "RHMiniMaxH3Direct",
+                # V2A keeps the T2VA packed layout and freezes the video stream,
+                # so it loads the same Direct family.
+                "v2a": "RHMiniMaxH3Direct",
                 "fl2va": "RHMiniMaxH3FL2VA",
                 "ref2va": "RHMiniMaxH3Ref2VA",
             }[name.split("_")[0]]

@@ -27,12 +27,14 @@ _HEAD_DIM = 128
 _state: dict[str, Any] = {
     "cfg": None,
     "kernel": None,
+    "sage": None,
     "video_start": 0,
     "expected_rows": 0,
     "fraction": None,
     "session_error": None,
     "sparse_calls": 0,
     "dense_calls": 0,
+    "sage_calls": 0,
 }
 
 
@@ -42,20 +44,22 @@ def _config_path() -> str:
     )
 
 
-def _load_kernel(kernel_path: str = ""):
-    """Load the vendored kernel, or one from ``kernel_path`` for A/B testing."""
+def _load_kernel(kernel_path: str = "", int8_qk: bool = False):
+    """Load the vendored kernel, or one from ``kernel_path`` for A/B testing.
 
-    if _state["kernel"] is not None:
-        return _state["kernel"]
+    ``int8_qk`` picks the Sage-style INT8-QK variant of the exact branch;
+    upstream measured it quality-free and profitable for tau <= 1.5.
+    """
+
     if kernel_path:
         if kernel_path not in sys.path:
             sys.path.insert(0, kernel_path)
-        from solattn import sol_attn  # type: ignore[import-not-found]
+        from solattn import sol_attn, sol_attn_int8  # type: ignore[import-not-found]
     else:
-        from ..vendor.solattn import sol_attn
+        from ..vendor.solattn import sol_attn, sol_attn_int8
 
-    _state["kernel"] = sol_attn
-    return sol_attn
+    _state["kernel"] = sol_attn_int8 if int8_qk else sol_attn
+    return _state["kernel"]
 
 
 def begin_sampling(branch: Any, config: Mapping[str, Any] | None = None) -> None:
@@ -63,7 +67,7 @@ def begin_sampling(branch: Any, config: Mapping[str, Any] | None = None) -> None
 
     _state.update(
         cfg=None, video_start=0, expected_rows=0, fraction=None,
-        session_error=None, sparse_calls=0, dense_calls=0,
+        session_error=None, sparse_calls=0, dense_calls=0, sage_calls=0,
     )
     raw = dict(config) if isinstance(config, Mapping) else None
     if raw is None:
@@ -84,12 +88,24 @@ def begin_sampling(branch: Any, config: Mapping[str, Any] | None = None) -> None
         "start_percent": float(raw.get("start_percent", 0.2)),
         "end_percent": float(raw.get("end_percent", 0.9)),
         "min_tokens": int(raw.get("min_tokens", 4096)),
+        "int8_qk": bool(raw.get("int8_qk", False)),
+        "dense_sage": bool(raw.get("dense_sage", False)),
     }
+    if cfg["dense_sage"] and _state["sage"] is None:
+        try:
+            # Only the auto entry point: it dispatches to the Triton kernels on
+            # sm_120, where this build's CUDA fp8 path silently returns garbage.
+            from sageattention import sageattn
+
+            _state["sage"] = sageattn
+        except Exception as exc:
+            LOGGER.warning("solattn: sageattention unavailable (%s)", exc)
+            cfg["dense_sage"] = False
     kernel_path = str(raw.get("kernel_path") or "").strip() or os.environ.get(
         "MINIMAX_H3_SOLATTN_KERNEL_PATH", ""
     )
     try:
-        _load_kernel(kernel_path)
+        _load_kernel(kernel_path, int8_qk=cfg["int8_qk"])
     except Exception as exc:
         # Missing or incompatible Triton lands here.  Sparse attention is an
         # optional accelerator, so a load failure must not fail the sampling.
@@ -113,9 +129,9 @@ def begin_sampling(branch: Any, config: Mapping[str, Any] | None = None) -> None
         return
     _state.update(cfg=cfg, video_start=video_start, expected_rows=expected_rows)
     LOGGER.info(
-        "solattn: on tau=%.2f window=[%.2f,%.2f) sink_rows=%d rows=%d",
+        "solattn: on tau=%.2f window=[%.2f,%.2f) int8_qk=%s sink_rows=%d rows=%d",
         cfg["tau"], cfg["start_percent"], cfg["end_percent"],
-        video_start, expected_rows,
+        cfg["int8_qk"], video_start, expected_rows,
     )
 
 
@@ -128,8 +144,10 @@ def end_sampling() -> None:
         summary = {
             "sparse_calls": _state["sparse_calls"],
             "dense_calls": _state["dense_calls"],
+            "sage_calls": _state["sage_calls"],
             "session_error": _state["session_error"],
             "tau": _state["cfg"]["tau"],
+            "int8_qk": _state["cfg"]["int8_qk"],
             "video_start": _state["video_start"],
             "rows": _state["expected_rows"],
         }
@@ -151,12 +169,6 @@ def maybe_attention(query: Any, key: Any, value: Any, scale: float) -> Any:
     cfg = _state["cfg"]
     if cfg is None or _state["session_error"] is not None:
         return None
-    fraction = _state["fraction"]
-    if fraction is None or not (
-        cfg["start_percent"] <= fraction < cfg["end_percent"]
-    ):
-        _state["dense_calls"] += 1
-        return None
     rows = int(query.shape[0])
     # Row count must match the layout begin_sampling derived, or the sink range
     # would land on the wrong tokens.
@@ -167,6 +179,23 @@ def maybe_attention(query: Any, key: Any, value: Any, scale: float) -> Any:
         or query.device.type != "cuda"
         or str(query.dtype) != "torch.bfloat16"
     ):
+        _state["dense_calls"] += 1
+        return None
+    fraction = _state["fraction"]
+    if fraction is None or not (
+        cfg["start_percent"] <= fraction < cfg["end_percent"]
+    ):
+        if cfg["dense_sage"] and _state["sage"] is not None:
+            try:
+                out = _state["sage"](
+                    query.unsqueeze(0), key.unsqueeze(0), value.unsqueeze(0),
+                    tensor_layout="NHD", is_causal=False, sm_scale=float(scale),
+                )
+                _state["sage_calls"] += 1
+                return out.squeeze(0)
+            except Exception as exc:
+                LOGGER.warning("solattn: sage failed, dense SDPA (%s)", exc)
+                _state["sage"] = None
         _state["dense_calls"] += 1
         return None
     sink_stop = math.ceil(_state["video_start"] / _BLOCK)
