@@ -1713,7 +1713,40 @@ def _video_dimensions(video: Any, label: str) -> tuple[int, int]:
 
 
 def _probe_video_audio(video: Any, label: str) -> tuple[bool, float | None]:
-    """Probe the active Comfy VIDEO without guessing from its visual duration."""
+    """Probe the active Comfy VIDEO without guessing from its visual duration.
+
+    Container metadata first: ``get_components()`` decodes every frame of the
+    video, which turns this metadata probe into minutes of work on real clips.
+    """
+
+    source_getter = getattr(video, "get_stream_source", None)
+    if callable(source_getter):
+        try:
+            import av
+
+            with av.open(source_getter(), mode="r") as container:
+                stream = next(
+                    (s for s in container.streams if s.type == "audio"), None
+                )
+                if stream is None:
+                    return False, None
+                duration = None
+                if stream.duration is not None and stream.time_base is not None:
+                    duration = float(stream.duration * stream.time_base)
+                elif container.duration is not None:
+                    duration = float(container.duration / av.time_base)
+            if duration is not None:
+                trim_getter = getattr(video, "get_active_trim_window", None)
+                if callable(trim_getter):
+                    start, window = trim_getter()
+                    duration = max(0.0, duration - float(start))
+                    if window:
+                        duration = min(duration, float(window))
+                return True, duration
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                "%s 容器元数据探测失败，回退整段解码（%s）", label, exc
+            )
 
     components = video.get_components()
     audio = getattr(components, "audio", None)
