@@ -28,13 +28,27 @@ EXPECTED = {
     "ref2va_image_audio",
     "ref2va_video_audio",
     "v2a_all_options",
+    "videogen_t2va",
+    "videogen_v2a",
+    "refgen_image_audio",
 }
+# V3 all-in-one nodes: absent from local NODE_CLASS_MAPPINGS (no ComfyUI here)
+# and their dynamic inputs don't match the static V1 slot derivation.
+V3_DYNAMIC_TYPES = {"RHMiniMaxH3VideoGen", "RHMiniMaxH3RefGen"}
 UNCOVERABLE = {
     # Fail-closed placeholder that always raises; never valid in a runnable graph.
     "RHMiniMaxH3UnsupportedConditioning",
     # Its only real use is feeding one generation's video shell into a second
     # V2A pass, which needs two samplers — too heavy to ship as an example.
     "RHMiniMaxH3SeparateAVLatent",
+    # Superseded by the partition-selectable loaders.  Still registered so saved
+    # graphs resolve, but the examples demonstrate the merged nodes instead.
+    "RHMiniMaxH3FL2VAModelLoader",
+    "RHMiniMaxH3FL2VATextEncoderLoader",
+    "RHMiniMaxH3FL2VAVAELoader",
+    "RHMiniMaxH3Ref2VAModelLoader",
+    "RHMiniMaxH3Ref2VATextEncoderLoader",
+    "RHMiniMaxH3Ref2VAVAELoader",
 }
 
 
@@ -60,6 +74,10 @@ def _derive(node_type: str):
 def _workflows():
     for path in sorted(WORKFLOW_DIR.glob("*.json")):
         yield path.stem, json.loads(path.read_text(encoding="utf-8"))
+
+
+def _is_v3_workflow(workflow) -> bool:
+    return any(node["type"] in V3_DYNAMIC_TYPES for node in workflow["nodes"])
 
 
 class ExampleWorkflowTests(unittest.TestCase):
@@ -148,7 +166,7 @@ class ExampleWorkflowTests(unittest.TestCase):
         for name, workflow in _workflows():
             for node in workflow["nodes"]:
                 node_type = node["type"]
-                if node_type in CORE_TYPES:
+                if node_type in CORE_TYPES or node_type in V3_DYNAMIC_TYPES:
                     continue
                 with self.subTest(workflow=name, node=node_type):
                     self.assertIn(node_type, NODE_CLASS_MAPPINGS)
@@ -165,6 +183,8 @@ class ExampleWorkflowTests(unittest.TestCase):
         from minimax_h3_nodes.nodes import NODE_CLASS_MAPPINGS
 
         for name, workflow in _workflows():
+            if _is_v3_workflow(workflow):
+                continue
             for node in workflow["nodes"]:
                 if node["type"] in CORE_TYPES:
                     continue
@@ -184,6 +204,8 @@ class ExampleWorkflowTests(unittest.TestCase):
 
     def test_every_required_connection_is_wired(self):
         for name, workflow in _workflows():
+            if _is_v3_workflow(workflow):
+                continue
             for node in workflow["nodes"]:
                 if node["type"] in CORE_TYPES:
                     continue
@@ -219,23 +241,38 @@ class ExampleWorkflowTests(unittest.TestCase):
             types = {node["type"] for node in workflow["nodes"]}
             with self.subTest(workflow=name):
                 self.assertIn("SaveVideo", types)
+                if _is_v3_workflow(workflow):
+                    # 一体化节点内部完成 采样+解码
+                    self.assertTrue(types & V3_DYNAMIC_TYPES)
+                    continue
                 self.assertIn("RHMiniMaxH3DecodeAV", types)
                 self.assertIn("RHMiniMaxH3DualSigmaSampler", types)
 
     def test_loader_family_matches_the_task(self):
         for name, workflow in _workflows():
             types = {node["type"] for node in workflow["nodes"]}
-            family = {
-                "t2va": "RHMiniMaxH3Direct",
+            if any(node["type"] in V3_DYNAMIC_TYPES for node in workflow["nodes"]):
+                continue  # all-in-one workflows load components internally
+            task = name.split("_")[0]
+            if task in ("t2va", "v2a"):
                 # V2A keeps the T2VA packed layout and freezes the video stream,
-                # so it loads the same Direct family.
-                "v2a": "RHMiniMaxH3Direct",
-                "fl2va": "RHMiniMaxH3FL2VA",
-                "ref2va": "RHMiniMaxH3Ref2VA",
-            }[name.split("_")[0]]
+                # so it loads the same Direct (legacy) family.
+                with self.subTest(workflow=name):
+                    for component in ("ModelLoader", "TextEncoderLoader", "VAELoader"):
+                        self.assertIn(f"RHMiniMaxH3Direct{component}", types)
+                continue
+            # The merged loaders are partition-agnostic by class; the partition
+            # lives in widgets_values[0], so assert on that instead.
+            partition = {"fl2va": "FL2VA", "ref2va": "Ref2VA"}[task]
             with self.subTest(workflow=name):
                 for component in ("ModelLoader", "TextEncoderLoader", "VAELoader"):
-                    self.assertIn(f"{family}{component}", types)
+                    node_type = f"RHMiniMaxH3{component}"
+                    self.assertIn(node_type, types)
+                # Only the DiT carries a partition; the text encoder and VAEs
+                # are shared across partitions and expose no such widget.
+                for node in workflow["nodes"]:
+                    if node["type"] == "RHMiniMaxH3ModelLoader":
+                        self.assertEqual(node["widgets_values"][0], partition)
 
     def _source_of(self, workflow, node, slot_name):
         """Return the id of the node feeding ``slot_name``."""
@@ -259,6 +296,8 @@ class ExampleWorkflowTests(unittest.TestCase):
             "RHMiniMaxH3Ref2VAEncode": "references",
         }
         for name, workflow in _workflows():
+            if _is_v3_workflow(workflow):
+                continue
             by_type = {node["type"]: node for node in workflow["nodes"]}
             latent = by_type["RHMiniMaxH3EmptyAVLatent"]
             target_node = next(
@@ -283,6 +322,8 @@ class ExampleWorkflowTests(unittest.TestCase):
 
     def test_vae_bundle_is_shared_between_encode_and_decode(self):
         for name, workflow in _workflows():
+            if _is_v3_workflow(workflow):
+                continue
             by_type = {node["type"]: node for node in workflow["nodes"]}
             decode = by_type["RHMiniMaxH3DecodeAV"]
             encode = next(

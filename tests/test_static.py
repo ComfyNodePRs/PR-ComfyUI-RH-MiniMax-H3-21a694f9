@@ -87,7 +87,11 @@ class StaticTests(unittest.TestCase):
         from minimax_h3_nodes.runtime.model_loader import _is_quantized_map
 
         self.assertEqual(INT8_FORMAT, "int8_tensorwise")
-        self.assertIn("adaln_proj", QUANT_EXCLUDE_HINT)
+        # token_refiner is request-static, so quantizing it buys nothing.
+        # adaln_proj is deliberately NOT excluded: the runtime precompute that
+        # was supposed to make it free never engages on the INT8 path.
+        self.assertIn("token_refiner", QUANT_EXCLUDE_HINT)
+        self.assertNotIn("adaln_proj", QUANT_EXCLUDE_HINT)
         self.assertTrue(
             _is_quantized_map({"blocks.0.attn.qkv_proj.comfy_quant": "a.safetensors"}, [])
         )

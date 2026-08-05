@@ -15,6 +15,9 @@ from .api.loaders import (
     MiniMaxH3Ref2VAModelLoader,
     MiniMaxH3Ref2VATextEncoderLoader,
     MiniMaxH3Ref2VAVAELoader,
+    MiniMaxH3ModelLoader,
+    MiniMaxH3TextEncoderLoader,
+    MiniMaxH3VAELoader,
 )
 from .api.targets import (
     MiniMaxH3FL2VATarget,
@@ -41,11 +44,15 @@ from .api.sampling_nodes import (
     MiniMaxH3SeparateAVLatent,
 )
 from .api.decode import MiniMaxH3DecodeAV
+from .api.all_in_one import ALL_IN_ONE_DISPLAY_NAMES, ALL_IN_ONE_NODES
 
 NODE_CLASS_MAPPINGS = {
     "RHMiniMaxH3DirectModelLoader": MiniMaxH3DirectModelLoader,
     "RHMiniMaxH3DirectTextEncoderLoader": MiniMaxH3DirectTextEncoderLoader,
     "RHMiniMaxH3DirectVAELoader": MiniMaxH3DirectVAELoader,
+    "RHMiniMaxH3ModelLoader": MiniMaxH3ModelLoader,
+    "RHMiniMaxH3TextEncoderLoader": MiniMaxH3TextEncoderLoader,
+    "RHMiniMaxH3VAELoader": MiniMaxH3VAELoader,
     "RHMiniMaxH3FL2VAModelLoader": MiniMaxH3FL2VAModelLoader,
     "RHMiniMaxH3FL2VATextEncoderLoader": MiniMaxH3FL2VATextEncoderLoader,
     "RHMiniMaxH3FL2VAVAELoader": MiniMaxH3FL2VAVAELoader,
@@ -77,6 +84,9 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "RHMiniMaxH3DirectModelLoader": "RunningHub MiniMax H3 Model Loader (Direct)",
     "RHMiniMaxH3DirectTextEncoderLoader": "RunningHub MiniMax H3 Qwen3-VL Loader (Direct)",
     "RHMiniMaxH3DirectVAELoader": "RunningHub MiniMax H3 Dual VAE Loader (Direct)",
+    "RHMiniMaxH3ModelLoader": "RunningHub MiniMax H3 Model Loader",
+    "RHMiniMaxH3TextEncoderLoader": "RunningHub MiniMax H3 Qwen3-VL Loader",
+    "RHMiniMaxH3VAELoader": "RunningHub MiniMax H3 Dual VAE Loader",
     "RHMiniMaxH3FL2VAModelLoader": "RunningHub MiniMax H3 FL2VA Model Loader (Direct)",
     "RHMiniMaxH3FL2VATextEncoderLoader": "RunningHub MiniMax H3 FL2VA Qwen3-VL Loader (Direct)",
     "RHMiniMaxH3FL2VAVAELoader": "RunningHub MiniMax H3 FL2VA Dual VAE Loader (Direct)",
@@ -105,6 +115,27 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "RHMiniMaxH3DualSigmaSampler": "RunningHub MiniMax H3 Dual Sigma Sampler",
     "RHMiniMaxH3DecodeAV": "RunningHub MiniMax H3 Decode Video + Audio",
 }
+
+# 一体化节点（V3；本地无 ComfyUI 时为空集）。分立节点保留但标注 (Legacy)。
+# 豁免的是仍然推荐使用的节点：Sampler Config 是一体化节点的配套输入；三个
+# 合并 loader 取代了按分区分开的六个，是搭分立链路时的正选，标 Legacy 会
+# 把用户推回已废弃的那批。
+_LEGACY_EXEMPT = {
+    "RHMiniMaxH3SamplerConfig",
+    "RHMiniMaxH3ModelLoader",
+    "RHMiniMaxH3TextEncoderLoader",
+    "RHMiniMaxH3VAELoader",
+}
+if ALL_IN_ONE_NODES:
+    NODE_DISPLAY_NAME_MAPPINGS = {
+        node_id: name if node_id in _LEGACY_EXEMPT else f"{name} (Legacy)"
+        for node_id, name in NODE_DISPLAY_NAME_MAPPINGS.items()
+    }
+    NODE_CLASS_MAPPINGS = {**ALL_IN_ONE_NODES, **NODE_CLASS_MAPPINGS}
+    NODE_DISPLAY_NAME_MAPPINGS = {
+        **ALL_IN_ONE_DISPLAY_NAMES,
+        **NODE_DISPLAY_NAME_MAPPINGS,
+    }
 
 
 __all__ = [

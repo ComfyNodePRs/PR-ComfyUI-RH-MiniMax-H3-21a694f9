@@ -31,7 +31,15 @@ H3_COMPONENT_KINDS = (
     VIDEO_VAE_DIRNAME,
     AUDIO_VAE_DIRNAME,
 )
-QUANT_EXCLUDE_HINT = "adaln_proj|token_refiner"  # DiT 量化脚本建议 --exclude
+# DiT 量化脚本建议 --exclude。token_refiner 每次采样只跑一次（见
+# sampler_core 的 refine_prompt_embeds），量化它没有热路径收益。
+# adaln_proj 曾在这里：当时的设想是靠 OPT_ADALN_PRECOMPUTE 在运行时预计算后
+# 释放整块权重，比量化更划算。但那条优化在 INT8 下恒被跳过——modulation_cache
+# 拒绝接管 Comfy cast-weights Linear，而 INT8 权重必然是——于是 adaLN 的
+# [96768, 2688] 以 BF16 全程驻留（50 层共 24.35 GiB，占 DiT 的 56%），
+# 既没量化也没释放。官方 int8_convrot 对它取 groupsize 64，本脚本的
+# best_gs(2688) 推导结果相同。
+QUANT_EXCLUDE_HINT = "token_refiner"
 # ---- adaLN 曲线表 checkpoint（PR#15224；见 runtime/adaln_curve.py）----
 ADALN_CURVE_TABLE_KEY = "adaln_t_table"  # checkpoint buffer 名，[grid, rank] fp32
 ADALN_CURVE_DEFAULT_GRID = 1024  # 转换默认采样点数

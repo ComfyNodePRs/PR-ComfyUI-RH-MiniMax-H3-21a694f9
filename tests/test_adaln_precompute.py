@@ -97,5 +97,47 @@ class TestAdalnPrecompute(unittest.TestCase):
         self.assertGreater(int(model.blocks[1].adaln_proj.linear.weight.numel()), 0)
         self.assertFalse(getattr(model, "_adaln_weights_released", False))
 
+    def test_skip_message_distinguishes_quantized_adaln(self):
+        """跳过预计算是赚是亏取决于 adaLN 有没有量化，消息必须说清楚。
+
+        量化后这条路本就被量化取代，把它报成"少一项显存优化"会让人以为
+        量化没生效（实际 adaLN 已从 24.35 GiB 降到 12.23 GiB）。
+        """
+        import torch
+        from minimax_h3_nodes.runtime.dit import MiniMaxH3DiTModel
+        from minimax_h3_nodes.runtime.modulation_cache import (
+            H3PrecomputeUnsupported, _is_quantized,
+        )
+
+        class _ComfyLinear(torch.nn.Linear):
+            comfy_cast_weights = True
+
+        class _QuantizedWeight(torch.Tensor):  # comfy 的 QuantizedTensor 替身
+            _layout_cls = "TensorWiseINT8Layout"
+
+        self.assertFalse(_is_quantized(torch.nn.Linear(2, 2)))
+
+        def _skip_message(quantized: bool) -> str:
+            model = MiniMaxH3DiTModel(_tiny_cfg(), device="cpu", dtype=torch.float32).eval()
+            for block in model.blocks:
+                old = block.adaln_proj.linear
+                managed = _ComfyLinear(old.in_features, old.out_features)
+                if quantized:
+                    managed.weight = torch.nn.Parameter(
+                        managed.weight.detach().as_subclass(_QuantizedWeight)
+                    )
+                block.adaln_proj.linear = managed
+            with self.assertRaises(H3PrecomputeUnsupported) as ctx:
+                model.precompute_modulation([0.25, 0.5], release_weights=True)
+            return str(ctx.exception)
+
+        quantized_msg = _skip_message(True)
+        self.assertIn("已由量化取代", quantized_msg)
+        self.assertNotIn("全程驻留", quantized_msg)
+
+        plain_msg = _skip_message(False)
+        self.assertIn("全程驻留", plain_msg)
+        self.assertNotIn("已由量化取代", plain_msg)
+
 if __name__ == "__main__":
     unittest.main()

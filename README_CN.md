@@ -27,6 +27,26 @@ pip install -r ComfyUI-RH-MiniMax-H3/requirements.txt
 全部节点注册 ID 带 `RHMiniMaxH3` 前缀，归入 `RunningHub/MiniMax H3` 分类。
 **节点 ID** 是工作流里保存的 `class_type` / `type`，**显示名**是画布上看到的标题。
 
+### 一体化节点（推荐）
+
+两个一体化节点对应官方产品的两个入口，常规用法一个节点替掉整条链。
+模式由连线自动推导，没有 task 下拉：
+
+| Node ID | 覆盖 | 用法 |
+|---|---|---|
+| `RHMiniMaxH3VideoGen` | t2va / fl2va / v2a | 什么都不连 = 文生视频；连 `first_frame`/`last_frame` = 首尾帧生成；连 `source_video` = 给现有视频配音（`duration_seconds=0` 自动取最大可用档位） |
+| `RHMiniMaxH3RefGen` | ref2va | 参考槽位自动增长，限制与官方产品一致：图 ≤9、视频 ≤3、音频 ≤3（不能单独）、总数 ≤12。`image_0` 即提示词中的 `图1`，依此类推 |
+
+两个节点的输出均为 `frames`（IMAGE）、`audio`（AUDIO）、`av_latent`。
+`sampler_config` 接 Sampler Config 节点；可选 `h3_model` 输入可覆盖内部加载
+（如 Frame Rate 补丁链）。组件选择固定为任务对应的规范 release；
+非规范权重请走分立 loader + `h3_model`。API 格式示例见
+`examples/videogen_t2va_api.json`、`examples/videogen_v2a_api.json`、
+`examples/refgen_image_audio_api.json`。
+
+下方分立节点全部保留（显示名带 `(Legacy)` 后缀），精细组合
+（Frame Rate 补丁、latent 拆流等）仍走分立节点。
+
 **`RunningHub/MiniMax H3/loaders`**
 
 | Node ID | Display name |

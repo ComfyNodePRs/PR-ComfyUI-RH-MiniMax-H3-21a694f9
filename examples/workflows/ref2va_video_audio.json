@@ -4,7 +4,7 @@
   "nodes": [
     {
       "id": 1,
-      "type": "RHMiniMaxH3Ref2VATextEncoderLoader",
+      "type": "RHMiniMaxH3TextEncoderLoader",
       "pos": [
         40,
         40
@@ -28,7 +28,7 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "RHMiniMaxH3Ref2VATextEncoderLoader"
+        "Node name for S&R": "RHMiniMaxH3TextEncoderLoader"
       },
       "widgets_values": [
         "MiniMax-H3",
@@ -39,7 +39,7 @@
     },
     {
       "id": 2,
-      "type": "RHMiniMaxH3Ref2VAModelLoader",
+      "type": "RHMiniMaxH3ModelLoader",
       "pos": [
         40,
         240
@@ -63,9 +63,10 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "RHMiniMaxH3Ref2VAModelLoader"
+        "Node name for S&R": "RHMiniMaxH3ModelLoader"
       },
       "widgets_values": [
+        "Ref2VA",
         "MiniMax-H3",
         "auto",
         "MiniMax-H3-Ref2VA-int8_convrot.safetensors"
@@ -74,7 +75,7 @@
     },
     {
       "id": 3,
-      "type": "RHMiniMaxH3Ref2VAVAELoader",
+      "type": "RHMiniMaxH3VAELoader",
       "pos": [
         40,
         440
@@ -99,7 +100,7 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "RHMiniMaxH3Ref2VAVAELoader"
+        "Node name for S&R": "RHMiniMaxH3VAELoader"
       },
       "widgets_values": [
         "MiniMax-H3",

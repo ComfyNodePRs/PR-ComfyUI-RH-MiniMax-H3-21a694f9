@@ -166,6 +166,8 @@ class MiniMaxH3SamplerConfig:
 
     @classmethod
     def INPUT_TYPES(cls):
+        from ..runtime.h3_settings import TELEMETRY_STEP_ABORT_SECONDS
+
         return {
             "required": {
                 "sparse_attention": (
@@ -239,6 +241,21 @@ class MiniMaxH3SamplerConfig:
                         "tooltip": "稀疏窗口外的 dense 步改用 SageAttention；未安装时回落 SDPA。",
                     },
                 ),
+                "step_abort_seconds": (
+                    "FLOAT",
+                    {
+                        "default": float(TELEMETRY_STEP_ABORT_SECONDS),
+                        "min": 0.0,
+                        "max": 3600.0,
+                        "step": 5.0,
+                        "tooltip": (
+                            "连续两步超过该秒数则判为异常并中止；0=关闭。"
+                            "默认按已验证的 1344×768/124帧 标定，长时长/高分辨率"
+                            "或需要权重 offload 的小显存卡上每步本就更慢，"
+                            "这类任务应调大或设 0。"
+                        ),
+                    },
+                ),
             },
         }
 
@@ -257,7 +274,10 @@ class MiniMaxH3SamplerConfig:
         sparse_kernel_path: str = "",
         sparse_int8_qk: bool = False,
         dense_sage_attention: bool = False,
+        step_abort_seconds: float | None = None,
     ):
+        from ..runtime.h3_settings import TELEMETRY_STEP_ABORT_SECONDS
+
         if sparse_start_percent >= sparse_end_percent:
             raise ValueError(
                 "sparse_start_percent 必须小于 sparse_end_percent："
@@ -266,6 +286,11 @@ class MiniMaxH3SamplerConfig:
         return (
             {
                 "schema": SAMPLER_CONFIG_TYPE,
+                "step_abort_seconds": (
+                    float(TELEMETRY_STEP_ABORT_SECONDS)
+                    if step_abort_seconds is None
+                    else float(step_abort_seconds)
+                ),
                 "sparse_attention": {
                     "enabled": bool(sparse_attention),
                     "tau": float(sparse_tau),

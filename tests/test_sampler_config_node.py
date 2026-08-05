@@ -72,13 +72,26 @@ class SamplerConfigNodeTests(unittest.TestCase):
         New knobs go at the END of this list, never in the middle.
         """
 
+        from minimax_h3_nodes.runtime.h3_settings import TELEMETRY_STEP_ABORT_SECONDS
+
         schema = MiniMaxH3SamplerConfig.INPUT_TYPES()
         self.assertEqual(
             list(schema["optional"]),
-            ["sparse_kernel_path", "sparse_int8_qk", "dense_sage_attention"],
+            [
+                "sparse_kernel_path",
+                "sparse_int8_qk",
+                "dense_sage_attention",
+                "step_abort_seconds",
+            ],
         )
         self.assertFalse(schema["optional"]["sparse_int8_qk"][1]["default"])
         self.assertFalse(schema["optional"]["dense_sage_attention"][1]["default"])
+        # Defaults to the global guard, so connecting the node changes nothing
+        # until the knob is actually touched.
+        self.assertEqual(
+            schema["optional"]["step_abort_seconds"][1]["default"],
+            float(TELEMETRY_STEP_ABORT_SECONDS),
+        )
 
     def test_int8_qk_selects_the_int8_kernel(self):
         from minimax_h3_nodes.runtime import solattn_experimental

@@ -523,10 +523,12 @@ class _MiniMaxH3ExplicitModelLoader:
 
 class MiniMaxH3FL2VAModelLoader(_MiniMaxH3ExplicitModelLoader):
     TASK = H3_TASK_FL2VA
+    DEPRECATED = True  # superseded by the merged partition loader
 
 
 class MiniMaxH3Ref2VAModelLoader(_MiniMaxH3ExplicitModelLoader):
     TASK = H3_TASK_REF2VA
+    DEPRECATED = True  # superseded by the merged partition loader
 
 
 class _MiniMaxH3ExplicitTextEncoderLoader:
@@ -663,10 +665,12 @@ class _MiniMaxH3ExplicitTextEncoderLoader:
 
 class MiniMaxH3FL2VATextEncoderLoader(_MiniMaxH3ExplicitTextEncoderLoader):
     TASK = H3_TASK_FL2VA
+    DEPRECATED = True  # superseded by the merged partition loader
 
 
 class MiniMaxH3Ref2VATextEncoderLoader(_MiniMaxH3ExplicitTextEncoderLoader):
     TASK = H3_TASK_REF2VA
+    DEPRECATED = True  # superseded by the merged partition loader
 
 
 class _MiniMaxH3ExplicitVAELoader:
@@ -722,9 +726,210 @@ class _MiniMaxH3ExplicitVAELoader:
 
 class MiniMaxH3FL2VAVAELoader(_MiniMaxH3ExplicitVAELoader):
     TASK = H3_TASK_FL2VA
+    DEPRECATED = True  # superseded by the merged partition loader
 
 
 class MiniMaxH3Ref2VAVAELoader(_MiniMaxH3ExplicitVAELoader):
     TASK = H3_TASK_REF2VA
+    DEPRECATED = True  # superseded by the merged partition loader
 
 
+
+
+# --- Partition-selectable v2 loaders -----------------------------------------
+# The FL2VA/Ref2VA pairs above differ only by a ``TASK`` constant, and for the
+# text encoder and the dual VAE the two partitions ship byte-identical weights.
+# These merged nodes take the partition as an input instead, so one node covers
+# both.  The originals stay registered (deprecated) so saved graphs keep loading.
+
+#: UI label -> task, in dropdown order.  FL2VA first: it also serves t2va/v2a.
+_PARTITION_TASKS: dict[str, str] = {
+    "FL2VA": H3_TASK_FL2VA,
+    "Ref2VA": H3_TASK_REF2VA,
+}
+_PARTITION_DEFAULT = "FL2VA"
+
+
+def _partition_input():
+    return (
+        list(_PARTITION_TASKS),
+        {
+            "default": _PARTITION_DEFAULT,
+            "tooltip": (
+                "权重分区。FL2VA 服务 t2va/fl2va/v2a，Ref2VA 服务 ref2va。"
+                "文本编码器与双 VAE 在两个分区下是同一份权重，该选项只影响"
+                "目录形式选择时的解析路径；DiT 则必须与任务匹配。"
+            ),
+        },
+    )
+
+
+def _merged_component_choices(prefix: str) -> list[str]:
+    """Union of both partitions' candidates, FL2VA first, order preserved."""
+    seen: set[str] = set()
+    merged: list[str] = []
+    for partition in (H3_T2VA_PARTITION, H3_REF2VA_PARTITION):
+        for name in _component_model_choices(prefix, partition):
+            if name not in seen:
+                seen.add(name)
+                merged.append(name)
+    return merged
+
+
+def _merged_component_input(prefix: str, label: str):
+    choices = _merged_component_choices(prefix)
+    _base_choices, spec = _component_dir_input(prefix, label, H3_T2VA_PARTITION)
+    spec = dict(spec)
+    spec["default"] = choices[0] if choices else ""
+    return (choices, spec)
+
+
+def _load_with_partition_fallback(loader, bound_load, *args):
+    """Run ``bound_load`` under each partition until one resolves.
+
+    Only for components both partitions ship identically (text encoder, VAEs).
+    The partition is still needed to locate a directory-form selection, but the
+    user has nothing to choose between, so try the default first and fall back
+    rather than surfacing a knob.  A deployment carrying only one partition
+    therefore still works.
+    """
+    failures = []
+    for key in _PARTITION_TASKS:
+        loader._apply_partition(key)
+        try:
+            return bound_load(*args)
+        except Exception as exc:  # noqa: BLE001 - re-raised below with context
+            failures.append(f"{key}: {type(exc).__name__}: {exc}")
+    raise RuntimeError(
+        "两个分区都无法解析该组件；" + " | ".join(failures)
+    )
+
+
+class _MergedPartitionLoaderMixin:
+    """Turns the subclass' fixed ``TASK`` into a runtime input.
+
+    ComfyUI builds a fresh node instance per execution, so assigning ``TASK``
+    on the instance only shadows the class attribute for this one run.
+    """
+
+    def _apply_partition(self, partition: str) -> None:
+        key = str(partition).strip()
+        if key not in _PARTITION_TASKS:
+            raise ValueError(
+                f"未知分区 {partition!r}，可选：{', '.join(_PARTITION_TASKS)}"
+            )
+        self.TASK = _PARTITION_TASKS[key]
+
+
+class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelLoader):
+    """DiT loader for either partition; replaces the FL2VA/Ref2VA pair."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "partition": _partition_input(),
+                "model_root": _model_root_input(),
+                "dtype": (
+                    ["auto", "bfloat16", "float16"],
+                    {
+                        "default": "auto",
+                        "tooltip": (
+                            "auto/bfloat16 推荐；runtime 保留 H3 指定的 fp32 层。"
+                            "选目录形式的权重可加载 BF16 原始分片。"
+                        ),
+                    },
+                ),
+                "transformer_path": _merged_component_input("transformer", "DiT"),
+            }
+        }
+
+    @classmethod
+    def VALIDATE_INPUTS(cls, model_root="MiniMax-H3", transformer_path=None, **kwargs):
+        # The dropdown lists both partitions, so guard against a DiT that does
+        # not belong to the selected one -- otherwise the mismatch would only
+        # surface deep inside release resolution.
+        partition = str(kwargs.pop("partition", _PARTITION_DEFAULT)).strip()
+        if partition not in _PARTITION_TASKS:
+            return f"未知分区 {partition!r}"
+        if isinstance(transformer_path, str) and transformer_path:
+            other = "Ref2VA" if partition == "FL2VA" else "FL2VA"
+            if other.lower() in transformer_path.lower():
+                return (
+                    f"partition={partition} 与 DiT 权重 {transformer_path!r} 不匹配"
+                )
+        root_check = _validate_model_root_input(model_root=model_root, **kwargs)
+        if root_check is not True:
+            return root_check
+        if transformer_path is None:
+            return True
+        return _validate_explicit_component_input(transformer_path, "DiT")
+
+    def load(self, partition: str, model_root: str, dtype: str, transformer_path: str = ""):
+        self._apply_partition(partition)
+        return super().load(model_root, dtype, transformer_path)
+
+
+class MiniMaxH3TextEncoderLoader(
+    _MergedPartitionLoaderMixin, _MiniMaxH3ExplicitTextEncoderLoader
+):
+    """Qwen3-VL loader; replaces the FL2VA/Ref2VA pair.
+
+    No partition widget: both partitions ship the same text encoder (identical
+    byte counts under diffusers/MiniMax-H3/{FL2VA,Ref2VA}/text_encoder), so the
+    choice would be a knob with no effect.  The partition still matters
+    internally for resolving a directory-form selection, which
+    :func:`_load_with_partition_fallback` handles.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model_root": _model_root_input(),
+                "dtype": (
+                    ["auto", "bfloat16", "float16", "float32"],
+                    {"default": "auto"},
+                ),
+                "text_encoder_path": _merged_component_input(
+                    "text_encoder", "文本编码器"
+                ),
+            }
+        }
+
+    def load(self, model_root: str, dtype: str, text_encoder_path: str = ""):
+        return _load_with_partition_fallback(
+            self, super().load, model_root, dtype, text_encoder_path
+        )
+
+
+class MiniMaxH3VAELoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitVAELoader):
+    """Dual VAE loader; replaces the FL2VA/Ref2VA pair.
+
+    No partition widget, same reason as the text encoder: both partitions ship
+    byte-identical video and audio VAEs.
+    """
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "model_root": _model_root_input(),
+                "video_vae_path": _merged_component_input(
+                    VIDEO_VAE_DIRNAME, _COMPONENT_KIND_LABELS[VIDEO_VAE_DIRNAME]
+                ),
+                "audio_vae_path": _merged_component_input(
+                    AUDIO_VAE_DIRNAME, _COMPONENT_KIND_LABELS[AUDIO_VAE_DIRNAME]
+                ),
+            }
+        }
+
+    def load(
+        self,
+        model_root: str,
+        video_vae_path: str = "",
+        audio_vae_path: str = "",
+    ):
+        return _load_with_partition_fallback(
+            self, super().load, model_root, video_vae_path, audio_vae_path
+        )

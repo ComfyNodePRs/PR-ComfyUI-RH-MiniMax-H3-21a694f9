@@ -497,3 +497,112 @@ class NodeV2StaticTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class MergedPartitionLoaderTests(unittest.TestCase):
+    """The merged loaders must cover both partitions without losing options."""
+
+    def test_only_the_dit_exposes_partition(self):
+        """Partition is a real choice for the DiT only.
+
+        Both partitions ship byte-identical text encoders and VAEs, so a
+        partition widget on those two would be a knob that changes nothing.
+        """
+        from minimax_h3_nodes.api.loaders import (
+            MiniMaxH3ModelLoader,
+            MiniMaxH3TextEncoderLoader,
+            MiniMaxH3VAELoader,
+        )
+
+        required = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
+        # partition leads so the node reads top-down
+        self.assertEqual(list(required)[0], "partition")
+        options, spec = required["partition"]
+        self.assertEqual(options, ["FL2VA", "Ref2VA"])
+        self.assertEqual(spec["default"], "FL2VA")
+
+        for cls in (MiniMaxH3TextEncoderLoader, MiniMaxH3VAELoader):
+            with self.subTest(node=cls.__name__):
+                self.assertNotIn("partition", cls.INPUT_TYPES()["required"])
+
+    def test_model_loader_keeps_bf16_and_both_partitions(self):
+        """dtype must still offer bfloat16, and both DiT partitions must be listed.
+
+        Selecting a directory-form weight is how the BF16 release shards are
+        loaded, so losing either the dtype choice or the directory candidates
+        would silently drop BF16 support.
+        """
+        from minimax_h3_nodes.api.loaders import MiniMaxH3ModelLoader
+
+        required = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
+        dtype_options = required["dtype"][0]
+        self.assertIn("bfloat16", dtype_options)
+        self.assertIn("auto", dtype_options)
+
+        # The candidate list must be the union of both partitions, so nothing
+        # either partition could offer -- including the directory-form entries
+        # that carry the BF16 release shards -- is dropped by the merge.
+        from minimax_h3_nodes.api._shared import (
+            H3_REF2VA_PARTITION,
+            H3_T2VA_PARTITION,
+            _component_model_choices,
+        )
+
+        candidates = required["transformer_path"][0]
+        expected = set(_component_model_choices("transformer", H3_T2VA_PARTITION)) | set(
+            _component_model_choices("transformer", H3_REF2VA_PARTITION)
+        )
+        self.assertEqual(set(candidates), expected)
+        self.assertEqual(len(candidates), len(set(candidates)), "duplicate candidates")
+
+    def test_model_loader_rejects_partition_weight_mismatch(self):
+        from minimax_h3_nodes.api.loaders import MiniMaxH3ModelLoader
+
+        verdict = MiniMaxH3ModelLoader.VALIDATE_INPUTS(
+            model_root="MiniMax-H3",
+            transformer_path="MiniMax-H3-Ref2VA-int8_convrot.safetensors",
+            partition="FL2VA",
+        )
+        self.assertIsInstance(verdict, str)
+        self.assertIn("不匹配", verdict)
+
+    def test_superseded_loaders_stay_registered_but_deprecated(self):
+        """Saved graphs must keep resolving; the search list must not show them."""
+        from minimax_h3_nodes.nodes import NODE_CLASS_MAPPINGS
+
+        for name in (
+            "RHMiniMaxH3FL2VAModelLoader",
+            "RHMiniMaxH3FL2VATextEncoderLoader",
+            "RHMiniMaxH3FL2VAVAELoader",
+            "RHMiniMaxH3Ref2VAModelLoader",
+            "RHMiniMaxH3Ref2VATextEncoderLoader",
+            "RHMiniMaxH3Ref2VAVAELoader",
+        ):
+            with self.subTest(node=name):
+                self.assertIn(name, NODE_CLASS_MAPPINGS)
+                self.assertTrue(getattr(NODE_CLASS_MAPPINGS[name], "DEPRECATED", False))
+
+    def test_merged_loaders_are_not_labelled_legacy(self):
+        """The merged loaders are the recommended path, so no (Legacy) suffix.
+
+        nodes.py appends "(Legacy)" to every V1 display name once the all-in-one
+        nodes exist; without an exemption these three would be tagged too, which
+        would point users back at the deprecated per-partition loaders.
+        """
+        from minimax_h3_nodes.nodes import NODE_DISPLAY_NAME_MAPPINGS
+
+        for name in (
+            "RHMiniMaxH3ModelLoader",
+            "RHMiniMaxH3TextEncoderLoader",
+            "RHMiniMaxH3VAELoader",
+        ):
+            with self.subTest(node=name):
+                self.assertNotIn("(Legacy)", NODE_DISPLAY_NAME_MAPPINGS[name])
+
+        # ...while the superseded ones keep the marker when all-in-one is present.
+        from minimax_h3_nodes.api.all_in_one import ALL_IN_ONE_NODES
+
+        if ALL_IN_ONE_NODES:
+            self.assertIn(
+                "(Legacy)", NODE_DISPLAY_NAME_MAPPINGS["RHMiniMaxH3FL2VAModelLoader"]
+            )

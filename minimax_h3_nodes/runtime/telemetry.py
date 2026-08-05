@@ -31,9 +31,25 @@ def _percentile(xs: list[float], p: float) -> float | None:
     return s[f] if f == c else s[f] * (c - k) + s[c] * (k - f)
 
 class H3Telemetry:
-    def __init__(self, *, device: Any = None, enabled: bool | None = None) -> None:
+    def __init__(
+        self,
+        *,
+        device: Any = None,
+        enabled: bool | None = None,
+        step_abort_seconds: float | None = None,
+    ) -> None:
         self.enabled = OPT_TELEMETRY if enabled is None else bool(enabled)
         self.device = device
+        # Per-run override of the "two slow steps in a row means something is
+        # wrong" guard.  The global default is tuned for the validated
+        # 1344x768/124f workload; long or high-resolution jobs are legitimately
+        # slower per step, and on a card that has to offload weights a healthy
+        # step can take minutes.  <= 0 disables the guard entirely.
+        self.step_abort_seconds = (
+            float(TELEMETRY_STEP_ABORT_SECONDS)
+            if step_abort_seconds is None
+            else float(step_abort_seconds)
+        )
         self.stages: dict[str, float] = {}
         self.step_host_s: list[float] = []
         self.step_cuda_ms: list[float] = []
@@ -104,10 +120,13 @@ class H3Telemetry:
                     self.step_cuda_ms.append(float(ev0.elapsed_time(ev1)))
                 except Exception: pass
             self.snap_peak()
-            if not abort_exempt and host > float(TELEMETRY_STEP_ABORT_SECONDS):
+            limit = self.step_abort_seconds
+            if not abort_exempt and limit > 0.0 and host > limit:
                 self._abort_streak += 1
                 if self._abort_streak >= 2:
-                    self.aborted_reason = f"step>{TELEMETRY_STEP_ABORT_SECONDS}s twice (last={host:.1f}s @step={step})"
+                    self.aborted_reason = (
+                        f"step>{limit}s twice (last={host:.1f}s @step={step})"
+                    )
             else:
                 self._abort_streak = 0
 

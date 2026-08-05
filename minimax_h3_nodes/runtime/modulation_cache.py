@@ -26,6 +26,16 @@ def _comfy_managed(linear: torch.nn.Module) -> bool:
     """Comfy ops Linear（INT8/lowvram）由 ModelPatcher 记账，禁止绕过它搬运/释放。"""
     return hasattr(linear, "comfy_cast_weights") or hasattr(linear, "prev_comfy_cast_weights")
 
+def _is_quantized(linear: torch.nn.Module) -> bool:
+    """adaLN 权重是否已量化。
+
+    预计算+释放与量化是同一块显存的两种解法，互斥。adaLN 已量化时跳过预计算
+    没有任何损失——收益已经由量化拿到；只有 adaLN 仍是高精度权重时，跳过才
+    意味着那部分显存全程驻留。日志据此分级，避免把已经拿到的优化报成损失。
+    """
+    weight = getattr(linear, "weight", None)
+    return hasattr(weight, "_layout_cls") or type(weight).__name__ == "QuantizedTensor"
+
 def _empty_linear(linear: torch.nn.Module) -> None:
     """释放 Linear 权重占位，保留模块壳给 state_dict/layerwise 遍历。"""
     with torch.no_grad():
@@ -121,8 +131,13 @@ def precompute_dit_modulation(
     # INT8/lowvram 下 adaln_proj.linear 是 Comfy cast-weights Linear，权重生命周期
     # 归 ModelPatcher；绕过它 .to()/清空 param.data 会破坏显存记账与 pinned buffer。
     if any(_comfy_managed(b.adaln_proj.linear) for b in model.blocks):
+        detail = (
+            "adaLN 权重已量化，该优化已由量化取代，无额外损失"
+            if all(_is_quantized(b.adaln_proj.linear) for b in model.blocks)
+            else "adaLN 仍是高精度权重，这部分显存将全程驻留"
+        )
         raise H3PrecomputeUnsupported(
-            "DiT 由 Comfy ModelPatcher 管理（INT8/lowvram），跳过 AdaLN 预计算"
+            f"DiT 由 Comfy ModelPatcher 管理（INT8/lowvram），跳过 AdaLN 预计算；{detail}"
         )
     device = torch.device(compute_device or next(model.parameters()).device)
     store = torch.device(cache_device) if cache_device is not None else cache_device_from_setting(device)

@@ -1,0 +1,1420 @@
+{
+  "last_node_id": 33,
+  "last_link_id": 0,
+  "nodes": [
+    {
+      "id": 1,
+      "type": "RHMiniMaxH3DecodeAV",
+      "pos": [
+        40,
+        40
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 0,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "link": null
+        },
+        {
+          "name": "sampled_av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "frames",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3DecodeAV"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 Decode Video + Audio (Legacy)"
+    },
+    {
+      "id": 2,
+      "type": "RHMiniMaxH3DirectModelLoader",
+      "pos": [
+        500,
+        40
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 1,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3DirectModelLoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "auto",
+        "MiniMax-H3-FL2VA-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Model Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 3,
+      "type": "RHMiniMaxH3DirectTextEncoderLoader",
+      "pos": [
+        960,
+        40
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 2,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3DirectTextEncoderLoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "auto",
+        "qwen3-vl-32b-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Qwen3-VL Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 4,
+      "type": "RHMiniMaxH3DirectVAELoader",
+      "pos": [
+        1420,
+        40
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3DirectVAELoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "MiniMax-H3-video_vae.safetensors",
+        "MiniMax-H3-audio_vae.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Dual VAE Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 5,
+      "type": "RHMiniMaxH3DualSigmaSampler",
+      "pos": [
+        40,
+        380
+      ],
+      "size": [
+        400,
+        432
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "link": null
+        },
+        {
+          "name": "conditioning",
+          "type": "MINIMAX_H3_CONDITIONING",
+          "link": null
+        },
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "link": null
+        },
+        {
+          "name": "sampler_config",
+          "type": "MINIMAX_H3_SAMPLER_CONFIG",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "sampled_av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3DualSigmaSampler"
+      },
+      "widgets_values": [
+        42,
+        50,
+        12.0,
+        3.0,
+        "off",
+        true,
+        0.12,
+        2,
+        4,
+        4,
+        "euler",
+        false
+      ],
+      "title": "RunningHub MiniMax H3 Dual Sigma Sampler (Legacy)"
+    },
+    {
+      "id": 6,
+      "type": "RHMiniMaxH3EmptyAVLatent",
+      "pos": [
+        500,
+        380
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 5,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "target",
+          "type": "MINIMAX_H3_TARGET",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3EmptyAVLatent"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 Empty AV Latent (Legacy)"
+    },
+    {
+      "id": 7,
+      "type": "RHMiniMaxH3EncodeVideoAVLatent",
+      "pos": [
+        960,
+        380
+      ],
+      "size": [
+        400,
+        146
+      ],
+      "flags": {},
+      "order": 6,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "link": null
+        },
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "link": null
+        },
+        {
+          "name": "frames",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3EncodeVideoAVLatent"
+      },
+      "widgets_values": [
+        42
+      ],
+      "title": "RunningHub MiniMax H3 Encode Video → AV Latent (Legacy)"
+    },
+    {
+      "id": 8,
+      "type": "RHMiniMaxH3FL2VAEncode",
+      "pos": [
+        1420,
+        380
+      ],
+      "size": [
+        400,
+        146
+      ],
+      "flags": {},
+      "order": 7,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "link": null
+        },
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "link": null
+        },
+        {
+          "name": "target",
+          "type": "MINIMAX_H3_TARGET",
+          "link": null
+        },
+        {
+          "name": "keyframes",
+          "type": "MINIMAX_H3_FL_KEYFRAMES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "conditioning",
+          "type": "MINIMAX_H3_CONDITIONING",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VAEncode"
+      },
+      "widgets_values": [
+        ""
+      ],
+      "title": "RunningHub MiniMax H3 FL2VA Encode (Legacy)"
+    },
+    {
+      "id": 9,
+      "type": "RHMiniMaxH3FL2VAFirstFrameCondition",
+      "pos": [
+        40,
+        720
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 8,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "first_frame",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "keyframes",
+          "type": "MINIMAX_H3_FL_KEYFRAMES",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VAFirstFrameCondition"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 FL2VA First / First+Last (Legacy)"
+    },
+    {
+      "id": 10,
+      "type": "RHMiniMaxH3FL2VALastFrameCondition",
+      "pos": [
+        500,
+        720
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 9,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "keyframes",
+          "type": "MINIMAX_H3_FL_KEYFRAMES",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VALastFrameCondition"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 FL2VA Last Only (Legacy)"
+    },
+    {
+      "id": 11,
+      "type": "RHMiniMaxH3FL2VAModelLoader",
+      "pos": [
+        960,
+        720
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 10,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VAModelLoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "auto",
+        "MiniMax-H3-FL2VA-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 FL2VA Model Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 12,
+      "type": "RHMiniMaxH3FL2VATarget",
+      "pos": [
+        1420,
+        720
+      ],
+      "size": [
+        400,
+        224
+      ],
+      "flags": {},
+      "order": 11,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "keyframes",
+          "type": "MINIMAX_H3_FL_KEYFRAMES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "target",
+          "type": "MINIMAX_H3_TARGET",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "shape_info",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VATarget"
+      },
+      "widgets_values": [
+        "auto",
+        5.0,
+        0,
+        0
+      ],
+      "title": "RunningHub MiniMax H3 FL2VA Target (Legacy)"
+    },
+    {
+      "id": 13,
+      "type": "RHMiniMaxH3FL2VATextEncoderLoader",
+      "pos": [
+        40,
+        1060
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 12,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VATextEncoderLoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "auto",
+        "qwen3-vl-32b-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 FL2VA Qwen3-VL Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 14,
+      "type": "RHMiniMaxH3FL2VAVAELoader",
+      "pos": [
+        500,
+        1060
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 13,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FL2VAVAELoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "MiniMax-H3-video_vae.safetensors",
+        "MiniMax-H3-audio_vae.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 FL2VA Dual VAE Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 15,
+      "type": "RHMiniMaxH3FrameRate",
+      "pos": [
+        960,
+        1060
+      ],
+      "size": [
+        400,
+        328
+      ],
+      "flags": {},
+      "order": 14,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3FrameRate"
+      },
+      "widgets_values": [
+        24.0,
+        true,
+        false,
+        1.0,
+        16,
+        "hard",
+        "constant",
+        0.0
+      ],
+      "title": "RunningHub MiniMax H3 Frame Rate (Experimental) (Legacy)"
+    },
+    {
+      "id": 16,
+      "type": "RHMiniMaxH3ModelLoader",
+      "pos": [
+        1420,
+        1060
+      ],
+      "size": [
+        400,
+        224
+      ],
+      "flags": {},
+      "order": 15,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3ModelLoader"
+      },
+      "widgets_values": [
+        "FL2VA",
+        "MiniMax-H3",
+        "auto",
+        "MiniMax-H3-FL2VA-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Model Loader"
+    },
+    {
+      "id": 17,
+      "type": "RHMiniMaxH3Ref2VAAudioReference",
+      "pos": [
+        40,
+        1400
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 16,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "link": null
+        },
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VAAudioReference"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 Ref2VA Audio Reference (Legacy)"
+    },
+    {
+      "id": 18,
+      "type": "RHMiniMaxH3Ref2VAEncode",
+      "pos": [
+        500,
+        1400
+      ],
+      "size": [
+        400,
+        172
+      ],
+      "flags": {},
+      "order": 17,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "link": null
+        },
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "link": null
+        },
+        {
+          "name": "target",
+          "type": "MINIMAX_H3_TARGET",
+          "link": null
+        },
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "conditioning",
+          "type": "MINIMAX_H3_CONDITIONING",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VAEncode"
+      },
+      "widgets_values": [
+        "",
+        "match"
+      ],
+      "title": "RunningHub MiniMax H3 Ref2VA Encode (Legacy)"
+    },
+    {
+      "id": 19,
+      "type": "RHMiniMaxH3Ref2VAImageReference",
+      "pos": [
+        960,
+        1400
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 18,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "image",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VAImageReference"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 Ref2VA Image Reference (Legacy)"
+    },
+    {
+      "id": 20,
+      "type": "RHMiniMaxH3Ref2VAModelLoader",
+      "pos": [
+        1420,
+        1400
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 19,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VAModelLoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "auto",
+        "MiniMax-H3-Ref2VA-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Ref2VA Model Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 21,
+      "type": "RHMiniMaxH3Ref2VATarget",
+      "pos": [
+        40,
+        1740
+      ],
+      "size": [
+        400,
+        224
+      ],
+      "flags": {},
+      "order": 20,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "target",
+          "type": "MINIMAX_H3_TARGET",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "shape_info",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VATarget"
+      },
+      "widgets_values": [
+        "auto",
+        5.0,
+        0,
+        0
+      ],
+      "title": "RunningHub MiniMax H3 Ref2VA Target (Legacy)"
+    },
+    {
+      "id": 22,
+      "type": "RHMiniMaxH3Ref2VATextEncoderLoader",
+      "pos": [
+        500,
+        1740
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 21,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VATextEncoderLoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "auto",
+        "qwen3-vl-32b-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Ref2VA Qwen3-VL Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 23,
+      "type": "RHMiniMaxH3Ref2VAVAELoader",
+      "pos": [
+        960,
+        1740
+      ],
+      "size": [
+        400,
+        198
+      ],
+      "flags": {},
+      "order": 22,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VAVAELoader"
+      },
+      "widgets_values": [
+        "MiniMax-H3",
+        "MiniMax-H3-video_vae.safetensors",
+        "MiniMax-H3-audio_vae.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Ref2VA Dual VAE Loader (Direct) (Legacy)"
+    },
+    {
+      "id": 24,
+      "type": "RHMiniMaxH3Ref2VAVideoReference",
+      "pos": [
+        1420,
+        1740
+      ],
+      "size": [
+        400,
+        146
+      ],
+      "flags": {},
+      "order": 23,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "video",
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "references",
+          "type": "MINIMAX_H3_REFERENCES",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3Ref2VAVideoReference"
+      },
+      "widgets_values": [
+        "video"
+      ],
+      "title": "RunningHub MiniMax H3 Ref2VA Video Reference (Legacy)"
+    },
+    {
+      "id": 25,
+      "type": "RHMiniMaxH3RefGen",
+      "pos": [
+        40,
+        2080
+      ],
+      "size": [
+        400,
+        484
+      ],
+      "flags": {},
+      "order": 24,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "videos",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "audios",
+          "type": "COMFY_AUTOGROW_V3",
+          "link": null
+        },
+        {
+          "name": "accel",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "link": null
+        },
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "link": null
+        },
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "link": null
+        },
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "link": null
+        },
+        {
+          "name": "sampler_config",
+          "type": "MINIMAX_H3_SAMPLER_CONFIG",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "frames",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3RefGen"
+      },
+      "widgets_values": [
+        "",
+        null,
+        "16:9",
+        5.0,
+        42,
+        21,
+        12.0,
+        3.0,
+        "res_multistep",
+        "match",
+        0,
+        0,
+        false,
+        "auto"
+      ],
+      "title": "RunningHub MiniMax H3 Video Gen (References)"
+    },
+    {
+      "id": 26,
+      "type": "RHMiniMaxH3SamplerConfig",
+      "pos": [
+        500,
+        2080
+      ],
+      "size": [
+        400,
+        354
+      ],
+      "flags": {},
+      "order": 25,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "sampler_config",
+          "type": "MINIMAX_H3_SAMPLER_CONFIG",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3SamplerConfig"
+      },
+      "widgets_values": [
+        false,
+        1.2,
+        0.2,
+        0.9,
+        4096,
+        "",
+        false,
+        false,
+        75.0
+      ],
+      "title": "RunningHub MiniMax H3 Sampler Config (Experimental)"
+    },
+    {
+      "id": 27,
+      "type": "RHMiniMaxH3SeparateAVLatent",
+      "pos": [
+        960,
+        2080
+      ],
+      "size": [
+        400,
+        120
+      ],
+      "flags": {},
+      "order": 26,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "video_av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "audio_av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3SeparateAVLatent"
+      },
+      "widgets_values": [],
+      "title": "RunningHub MiniMax H3 Separate AV Latent (Legacy)"
+    },
+    {
+      "id": 28,
+      "type": "RHMiniMaxH3T2VATarget",
+      "pos": [
+        1420,
+        2080
+      ],
+      "size": [
+        400,
+        224
+      ],
+      "flags": {},
+      "order": 27,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "target",
+          "type": "MINIMAX_H3_TARGET",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "shape_info",
+          "type": "STRING",
+          "links": null,
+          "slot_index": 1
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3T2VATarget"
+      },
+      "widgets_values": [
+        "16:9",
+        5.0,
+        0,
+        0
+      ],
+      "title": "RunningHub MiniMax H3 T2VA Target (Legacy)"
+    },
+    {
+      "id": 29,
+      "type": "RHMiniMaxH3T2VATextEncode",
+      "pos": [
+        40,
+        2420
+      ],
+      "size": [
+        400,
+        146
+      ],
+      "flags": {},
+      "order": 28,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "conditioning",
+          "type": "MINIMAX_H3_CONDITIONING",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3T2VATextEncode"
+      },
+      "widgets_values": [
+        ""
+      ],
+      "title": "RunningHub MiniMax H3 T2VA Text Encode (Legacy)"
+    },
+    {
+      "id": 30,
+      "type": "RHMiniMaxH3TextEncoderLoader",
+      "pos": [
+        500,
+        2420
+      ],
+      "size": [
+        400,
+        224
+      ],
+      "flags": {},
+      "order": 29,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3TextEncoderLoader"
+      },
+      "widgets_values": [
+        "FL2VA",
+        "MiniMax-H3",
+        "auto",
+        "qwen3-vl-32b-int8_convrot.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Qwen3-VL Loader"
+    },
+    {
+      "id": 31,
+      "type": "RHMiniMaxH3UnsupportedConditioning",
+      "pos": [
+        960,
+        2420
+      ],
+      "size": [
+        400,
+        146
+      ],
+      "flags": {},
+      "order": 30,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "conditioning",
+          "type": "MINIMAX_H3_CONDITIONING",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3UnsupportedConditioning"
+      },
+      "widgets_values": [
+        "fl2va"
+      ],
+      "title": "RunningHub MiniMax H3 Legacy Unsupported Conditioning (Migration Error) (Legacy)"
+    },
+    {
+      "id": 32,
+      "type": "RHMiniMaxH3VAELoader",
+      "pos": [
+        1420,
+        2420
+      ],
+      "size": [
+        400,
+        224
+      ],
+      "flags": {},
+      "order": 31,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "links": null,
+          "slot_index": 0
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3VAELoader"
+      },
+      "widgets_values": [
+        "FL2VA",
+        "MiniMax-H3",
+        "MiniMax-H3-video_vae.safetensors",
+        "MiniMax-H3-audio_vae.safetensors"
+      ],
+      "title": "RunningHub MiniMax H3 Dual VAE Loader"
+    },
+    {
+      "id": 33,
+      "type": "RHMiniMaxH3VideoGen",
+      "pos": [
+        40,
+        2760
+      ],
+      "size": [
+        400,
+        458
+      ],
+      "flags": {},
+      "order": 32,
+      "mode": 0,
+      "inputs": [
+        {
+          "name": "accel",
+          "type": "COMFY_DYNAMICCOMBO_V3",
+          "link": null
+        },
+        {
+          "name": "h3_model",
+          "type": "MINIMAX_H3_DIRECT_MODEL",
+          "link": null
+        },
+        {
+          "name": "h3_text_encoder",
+          "type": "MINIMAX_H3_TEXT_ENCODER",
+          "link": null
+        },
+        {
+          "name": "h3_vae_bundle",
+          "type": "MINIMAX_H3_VAE_BUNDLE",
+          "link": null
+        },
+        {
+          "name": "first_frame",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "last_frame",
+          "type": "IMAGE",
+          "link": null
+        },
+        {
+          "name": "source_video",
+          "type": "VIDEO",
+          "link": null
+        },
+        {
+          "name": "sampler_config",
+          "type": "MINIMAX_H3_SAMPLER_CONFIG",
+          "link": null
+        }
+      ],
+      "outputs": [
+        {
+          "name": "frames",
+          "type": "IMAGE",
+          "links": null,
+          "slot_index": 0
+        },
+        {
+          "name": "audio",
+          "type": "AUDIO",
+          "links": null,
+          "slot_index": 1
+        },
+        {
+          "name": "av_latent",
+          "type": "MINIMAX_H3_AV_LATENT",
+          "links": null,
+          "slot_index": 2
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "RHMiniMaxH3VideoGen"
+      },
+      "widgets_values": [
+        "",
+        null,
+        "16:9",
+        5.0,
+        42,
+        21,
+        12.0,
+        3.0,
+        "res_multistep",
+        0,
+        0,
+        false,
+        "auto"
+      ],
+      "title": "RunningHub MiniMax H3 Video Gen (Text / Keyframes)"
+    }
+  ],
+  "links": [],
+  "groups": [],
+  "config": {},
+  "extra": {},
+  "version": 0.4
+}

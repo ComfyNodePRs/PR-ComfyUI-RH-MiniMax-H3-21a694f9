@@ -29,6 +29,29 @@ Every node is registered under an `RHMiniMaxH3` prefix and grouped below the
 `RunningHub/MiniMax H3` category. The **node ID** is what a saved workflow
 stores as `class_type` / `type`; the **display name** is what the canvas shows.
 
+### All-in-one nodes (recommended)
+
+Two consolidated nodes mirror the product's two entrances and replace the
+whole granular chain for the common cases. The mode is derived from what you
+wire — there is no task dropdown:
+
+| Node ID | Covers | How |
+|---|---|---|
+| `RHMiniMaxH3VideoGen` | t2va / fl2va / v2a | Nothing wired = text-to-video; `first_frame`/`last_frame` = keyframe generation; `source_video` = dub an existing video (`duration_seconds=0` auto-picks the largest usable frame tier) |
+| `RHMiniMaxH3RefGen` | ref2va | Growing reference slots with the official product limits: ≤9 images, ≤3 videos, ≤3 audios (never alone), ≤12 files total. `image_0` is `图1` in the prompt, and so on |
+
+Outputs on both: `frames` (IMAGE), `audio` (AUDIO), `av_latent`. The
+`sampler_config` link accepts the Sampler Config node; the optional `h3_model`
+link overrides the internal loader (e.g. for the Frame Rate patch chain).
+Component selection is always the canonical release for the task — use the
+granular loaders plus `h3_model` for non-canonical weights. API-format
+examples: `examples/videogen_t2va_api.json`, `examples/videogen_v2a_api.json`,
+`examples/refgen_image_audio_api.json`.
+
+The granular nodes below remain fully supported (display names carry a
+`(Legacy)` suffix) and are still the way to do fine-grained composition such
+as Frame Rate patching or latent stream surgery.
+
 **`RunningHub/MiniMax H3/loaders`**
 
 | Node ID | Display name |

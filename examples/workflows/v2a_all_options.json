@@ -484,7 +484,8 @@
         4096,
         "",
         false,
-        false
+        false,
+        75.0
       ],
       "title": "Sampler Config"
     },

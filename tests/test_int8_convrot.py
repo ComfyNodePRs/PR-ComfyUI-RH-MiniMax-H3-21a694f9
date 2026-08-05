@@ -74,10 +74,39 @@ class Int8ConvrotToolTests(unittest.TestCase):
         self.assertTrue(any(n.startswith("blocks.0.attn.") for n in names))
         self.assertTrue(any(n.startswith("blocks.0.ffn.") or ".fc1" in n or ".fc2" in n for n in names))
         self.assertFalse(any("token_refiner" in n for n in names))
-        self.assertFalse(any("adaln_proj" in n for n in names))
         self.assertFalse(any(n.startswith("video_patch_proj") for n in names))
         self.assertFalse(any(n.startswith("final_layer.video_out") for n in names))
         self.assertIn("condition_proj", names)
+        # adaln_proj is [18*256, 128] here, so MIN_GEMM (not the exclude regex)
+        # keeps it out -- see test_adaln_proj_quantized_at_real_width for the
+        # shape the real checkpoint actually has.
+        self.assertFalse(any("adaln_proj" in n for n in names))
+
+    def test_adaln_proj_quantized_at_real_width(self):
+        """adaLN must be quantized at production width (was excluded before).
+
+        The exclude regex used to carry adaln_proj on the assumption that
+        OPT_ADALN_PRECOMPUTE would release those weights at runtime, but that
+        path never engages under INT8, leaving 24.35 GiB of BF16 resident.
+        """
+        from minimax_h3_nodes.runtime.dit import MiniMaxH3DiTConfig
+        qt = _load_quant_tool()
+
+        cfg = MiniMaxH3DiTConfig(
+            num_layers=2, token_refiner_num_layers=1, hidden_size=5376,
+            num_attention_heads=42, attention_head_dim=128, ffn_hidden_size=14336,
+            latents_dim=24, audio_latents_dim=32, patch_size=(1, 2, 2), text_dim=5120,
+            timestep_input_dim=256, time_embed_hidden_size=5376, time_embed_dim=2688,
+            adaln_out_features=18 * 5376, final_adaln_out_features=2 * 5376,
+            rope_inv_freq_len=16,  # 3D RoPE rotates 6*16=96 dims, fits head_dim 128
+        )
+        qmap = qt.quantizable_linear_names(cfg)
+        adaln = {n: gs for n, gs in qmap.items() if "adaln_proj" in n}
+        self.assertTrue(adaln, "adaln_proj must be quantizable at real width")
+        # 2688 is not divisible by 256, so best_gs falls to 64 -- the same
+        # groupsize Comfy-Org's minimax_h3_ref2va_int8_convrot uses.
+        self.assertEqual(set(adaln.values()), {64})
+        self.assertFalse(any("token_refiner" in n for n in qmap))
 
     @unittest.skipUnless(HAS_KITCHEN, "no comfy_kitchen")
     def test_tiny_quantize_roundtrip(self):

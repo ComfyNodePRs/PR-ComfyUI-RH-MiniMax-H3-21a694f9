@@ -730,6 +730,34 @@ class H3DenoiseBranch:
         return out
 
 
+#: Work of the validated 1344x768/124-frame matrix case, used as the bar above
+#: which a slow step is considered normal rather than a fault.
+SLOW_STEP_EXEMPT_WORK = 1344 * 768 * 124
+
+
+def slow_step_abort_exempt(task: str, target_meta: Mapping[str, Any] | None) -> bool:
+    """Whether slow denoise steps are expected for this workload.
+
+    Step cost tracks sequence length, which scales with width * height *
+    frames -- so the size test compares that product against the validated
+    baseline.  An earlier version keyed off ``width >= 1344`` alone, which let
+    a 1280x736 15-second job (2.6x the baseline's sequence) fail the test and
+    abort on every run, while a shorter 1344-wide clip passed.
+
+    Ref2VA is always exempt: its ordered image/video/audio references add
+    context rows that make a healthy low-VRAM INT8 forward slow by design.
+    """
+    if str(task).strip().lower() == "ref2va":
+        return True
+    meta = target_meta if isinstance(target_meta, Mapping) else {}
+    work = (
+        int(meta.get("width") or 0)
+        * int(meta.get("height") or 0)
+        * int(meta.get("frame_count") or 0)
+    )
+    return work >= SLOW_STEP_EXEMPT_WORK
+
+
 def _model_device(model: Any) -> Any:
     t = _require_torch()
     # A partially-offloaded INT8 model is expected to have CPU parameters.
@@ -1438,7 +1466,14 @@ def sample_h3(
         )
     device = _model_device(transformer)
     _require_accelerated_sampler_device(device)
-    tel = telemetry if isinstance(telemetry, H3Telemetry) else H3Telemetry(device=device)
+    _cfg_abort = (
+        (sampler_config or {}).get("step_abort_seconds")
+        if isinstance(sampler_config, Mapping) else None
+    )
+    tel = (
+        telemetry if isinstance(telemetry, H3Telemetry)
+        else H3Telemetry(device=device, step_abort_seconds=_cfg_abort)
+    )
     target_meta = clean_latent.get("target") if isinstance(clean_latent.get("target"), Mapping) else {}
 
     v2a = not bool(denoise_video)
@@ -1513,15 +1548,7 @@ def sample_h3(
         audio_reference_t = packed.get("audio_reference_t")
 
     task = str(clean_latent.get("task", packed.get("task", ""))).strip().lower()
-    # Ref2VA's ordered image/video/audio references add enough context rows
-    # that a healthy low-VRAM INT8 forward can exceed the generic 75-second
-    # telemetry threshold.  Keep timing telemetry, but do not turn that
-    # observation into an inference failure.  The existing large 15-second
-    # matrix case is likewise exempt.
-    abort_exempt = task == "ref2va" or (
-        int(target_meta.get("width") or 0) >= 1344
-        and int(target_meta.get("frame_count") or 0) >= 124
-    )
+    abort_exempt = slow_step_abort_exempt(task, target_meta)
     _validate_condition_block_metadata(
         packed=packed,
         branch=branch,
@@ -1676,8 +1703,10 @@ def sample_h3(
                         frame_rate=adaln_fr,
                     )
                 except H3PrecomputeUnsupported as exc:
-                    # frame_rate 仍由 forward 的即时 TimeEmbedder 路径生效
-                    LOGGER.info("%s（不影响出图，仅少一项显存优化）", exc)
+                    # frame_rate 仍由 forward 的即时 TimeEmbedder 路径生效。
+                    # 出图不受影响；显存上是赚是亏由 adaLN 是否已量化决定，
+                    # 结论已经写在异常消息里，这里不再另加断言。
+                    LOGGER.info("%s", exc)
                 else:
                     LOGGER.info(
                         "AdaLN modulation 预计算完成：%d timesteps, %.2f GiB (%s), "
