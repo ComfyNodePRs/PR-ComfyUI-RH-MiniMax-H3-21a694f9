@@ -545,6 +545,54 @@ def _component_candidates(
     return out
 
 
+def _schema_component_candidates(
+    kind: str,
+    partition: str = H3_T2VA_PARTITION,
+) -> list[Path]:
+    """Return fixed-depth, name-only candidates safe for INPUT_TYPES.
+
+    Manifest workers may expose zero-byte model placeholders.  Schema creation
+    therefore must not open component configs merely to populate a COMBO.
+    Execution-time resolution still validates configs through
+    :func:`_component_candidates`.
+    """
+
+    kind = _normalized_kind(kind)
+    out: list[Path] = []
+    seen: set[str] = set()
+
+    def _offer(candidate: Path) -> None:
+        name = candidate.name.strip().lower()
+        valid = (
+            (kind == "transformer" and (name == kind or name.startswith("transformer_")))
+            or (
+                kind == "text_encoder"
+                and (name == kind or name.startswith("text_encoder_"))
+            )
+            or (kind in (VIDEO_VAE_DIRNAME, AUDIO_VAE_DIRNAME) and name == kind)
+        )
+        if not valid or not candidate.is_dir():
+            return
+        resolved = candidate.resolve()
+        if str(resolved) not in seen:
+            seen.add(str(resolved))
+            out.append(resolved)
+
+    for search_root in _partition_roots(partition):
+        try:
+            children = sorted(child for child in search_root.iterdir() if child.is_dir())
+        except OSError:
+            continue
+        for child in children:
+            _offer(child)
+            if child.name == VAE_MERGED_DIRNAME and kind in (
+                VIDEO_VAE_DIRNAME,
+                AUDIO_VAE_DIRNAME,
+            ):
+                _offer(child / kind)
+    return out
+
+
 def _is_below(root: Path, path: Path) -> bool:
     try:
         path.relative_to(root)
@@ -666,7 +714,7 @@ def _component_model_choices(
     names: set[str] = set()
     try:
         names.update(path.name for path in _weight_file_choices(kind, partition))
-        for component_dir in _component_candidates(kind, partition):
+        for component_dir in _schema_component_candidates(kind, partition):
             names.add(_model_name_for_component_dir(component_dir, kind, partition))
     except Exception:
         pass

@@ -2053,8 +2053,22 @@ def _component_artifact_snapshot(component_path: str | Path) -> dict[str, Any]:
 
     json_files: list[dict[str, Any]] = []
     storage_files: list[dict[str, Any]] = []
+    candidates: list[Path] = []
+    pending: list[tuple[Path, int]] = [(root, 0)]
+    max_depth = 3
+    max_entries = 4096
     try:
-        candidates = sorted(root.rglob("*"), key=lambda path: str(path))
+        while pending:
+            directory, depth = pending.pop()
+            for child in directory.iterdir():
+                candidates.append(child)
+                if len(candidates) > max_entries:
+                    raise H3ContractError(
+                        f"MiniMax-H3 component identity exceeds {max_entries} entries: {root}"
+                    )
+                if depth < max_depth and child.is_dir() and not child.is_symlink():
+                    pending.append((child, depth + 1))
+        candidates.sort(key=lambda path: str(path))
     except OSError as exc:
         raise H3ContractError(
             f"Cannot enumerate MiniMax-H3 component identity below {root}: {exc}"

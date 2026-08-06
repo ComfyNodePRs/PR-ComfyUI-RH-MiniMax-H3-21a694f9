@@ -1,8 +1,8 @@
 """Experimental Sol-Attn sparse attention (arXiv 2607.24027), off by default.
 
-Enabled per sampling run through the Sampler Config node; the JSON file at
-``MINIMAX_H3_SOLATTN_CONFIG`` is a fallback so headless benchmarks can toggle
-the path without a graph.
+Enabled per sampling run through the Sampler Config node.  RH workers only use
+the graph-scoped configuration and the vendored kernel; they do not read
+process-global config files or external import paths.
 
 Only the generated video rows are sparsified.  Text, condition frames,
 reference blocks and audio rows always attend exactly: sparsifying them costs
@@ -11,11 +11,8 @@ lip-sync and first-frame fidelity for a few percent of runtime.
 
 from __future__ import annotations
 
-import json
 import logging
 import math
-import os
-import sys
 from collections.abc import Mapping
 from typing import Any
 
@@ -38,25 +35,18 @@ _state: dict[str, Any] = {
 }
 
 
-def _config_path() -> str:
-    return os.environ.get(
-        "MINIMAX_H3_SOLATTN_CONFIG", "/workspace/solattn_config.json"
-    )
-
-
 def _load_kernel(kernel_path: str = "", int8_qk: bool = False):
-    """Load the vendored kernel, or one from ``kernel_path`` for A/B testing.
+    """Load the vendored kernel without mutating the host import path.
 
     ``int8_qk`` picks the Sage-style INT8-QK variant of the exact branch;
     upstream measured it quality-free and profitable for tau <= 1.5.
     """
 
     if kernel_path:
-        if kernel_path not in sys.path:
-            sys.path.insert(0, kernel_path)
-        from solattn import sol_attn, sol_attn_int8  # type: ignore[import-not-found]
-    else:
-        from ..vendor.solattn import sol_attn, sol_attn_int8
+        raise RuntimeError(
+            "RH 环境禁用外部 sparse kernel 路径；请使用插件内置 solattn 内核"
+        )
+    from ..vendor.solattn import sol_attn, sol_attn_int8
 
     _state["kernel"] = sol_attn_int8 if int8_qk else sol_attn
     return _state["kernel"]
@@ -71,15 +61,7 @@ def begin_sampling(branch: Any, config: Mapping[str, Any] | None = None) -> None
     )
     raw = dict(config) if isinstance(config, Mapping) else None
     if raw is None:
-        path = _config_path()
-        try:
-            if not os.path.isfile(path):
-                return
-            with open(path, encoding="utf-8") as fh:
-                raw = json.load(fh)
-        except Exception as exc:
-            LOGGER.warning("solattn: unreadable config %s (%s)", path, exc)
-            return
+        return
     if not isinstance(raw, dict) or not raw.get("enabled"):
         return
 
@@ -101,9 +83,7 @@ def begin_sampling(branch: Any, config: Mapping[str, Any] | None = None) -> None
         except Exception as exc:
             LOGGER.warning("solattn: sageattention unavailable (%s)", exc)
             cfg["dense_sage"] = False
-    kernel_path = str(raw.get("kernel_path") or "").strip() or os.environ.get(
-        "MINIMAX_H3_SOLATTN_KERNEL_PATH", ""
-    )
+    kernel_path = str(raw.get("kernel_path") or "").strip()
     try:
         _load_kernel(kernel_path, int8_qk=cfg["int8_qk"])
     except Exception as exc:
@@ -152,14 +132,6 @@ def end_sampling() -> None:
             "rows": _state["expected_rows"],
         }
         LOGGER.info("solattn: %s", summary)
-        # Host log levels can swallow INFO, and "it ran without erroring" is not
-        # evidence the sparse path engaged.  The stats file is that evidence.
-        try:
-            stats_path = os.path.splitext(_config_path())[0] + "_stats.jsonl"
-            with open(stats_path, "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(summary, ensure_ascii=False) + "\n")
-        except Exception:
-            pass
     _state.update(cfg=None, fraction=None)
 
 

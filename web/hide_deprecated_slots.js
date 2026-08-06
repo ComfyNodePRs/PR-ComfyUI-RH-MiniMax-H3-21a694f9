@@ -54,6 +54,11 @@ function pruneSlotDefaults() {
 app.registerExtension({
   name: "RH.MiniMaxH3.HideDeprecatedFromSlotMenu",
 
+  rh: {
+    type: "nodes",
+    nodes: [],
+  },
+
   async beforeRegisterNodeDef(_nodeType, nodeData) {
     const name = nodeData?.name;
     if (typeof name === "string" && name.startsWith(PREFIX) && nodeData?.deprecated) {

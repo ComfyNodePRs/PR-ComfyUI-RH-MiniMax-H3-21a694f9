@@ -223,7 +223,7 @@ class MiniMaxH3SamplerConfig:
                     "STRING",
                     {
                         "default": "",
-                        "tooltip": "开发用：改从该目录加载 solattn 包；留空用自带内核。",
+                        "tooltip": "RH 环境必须留空；仅使用插件内置 solattn 内核。",
                     },
                 ),
                 # Appended after shipping; keep at the end so saved graphs align.
@@ -278,6 +278,10 @@ class MiniMaxH3SamplerConfig:
     ):
         from ..runtime.h3_settings import TELEMETRY_STEP_ABORT_SECONDS
 
+        if str(sparse_kernel_path or "").strip():
+            raise ValueError(
+                "RH 环境禁用 sparse_kernel_path；请留空并使用插件内置 solattn 内核"
+            )
         if sparse_start_percent >= sparse_end_percent:
             raise ValueError(
                 "sparse_start_percent 必须小于 sparse_end_percent："
@@ -723,4 +727,3 @@ class MiniMaxH3EncodeVideoAVLatent:  # IMAGE→video latent 写入 Empty AV 壳�
             )
             out["release_fingerprint"] = _wrapper_release_fingerprint(vae_wrapper)
         return (out,)
-

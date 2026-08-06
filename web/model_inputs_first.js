@@ -1,6 +1,7 @@
 import { app } from "../../scripts/app.js";
 
-const TARGET_NODES = new Set(["RHMiniMaxH3RefGen", "RHMiniMaxH3VideoGen"]);
+const TARGET_NODE_IDS = ["RHMiniMaxH3RefGen", "RHMiniMaxH3VideoGen"];
+const TARGET_NODES = new Set(TARGET_NODE_IDS);
 // Declaration order here is the desired display order.
 const MODEL_INPUTS = ["h3_model", "h3_text_encoder", "h3_vae_bundle"];
 
@@ -50,6 +51,17 @@ function hoistModelInputs(node) {
 
 app.registerExtension({
   name: "RH.MiniMaxH3.ModelInputsFirst",
+
+  rh: {
+    type: "nodes",
+    nodes: ["RHMiniMaxH3RefGen", "RHMiniMaxH3VideoGen"],
+  },
+
+  async setup() {
+    if (typeof app.ensureNodesRegistered !== "function") return;
+    await app.ensureNodesRegistered(new Set(TARGET_NODE_IDS));
+  },
+
   async beforeRegisterNodeDef(nodeType, nodeData) {
     if (!TARGET_NODES.has(nodeData?.name)) return;
 

@@ -461,19 +461,6 @@ def _component_weight_files(
     top_level = [path for path in top_level if path.is_file()]
     if top_level:
         return top_level
-    recursive = sorted(
-        {
-            _resolve_within_root(
-                component_dir,
-                path,
-                label=f"{component_name} checkpoint",
-            )
-            for path in component_dir.rglob("*.safetensors")
-        }
-    )
-    recursive = [path for path in recursive if path.is_file()]
-    if recursive:
-        return recursive
     raise H3VAEError(f"No safetensors checkpoint found under {component_dir}")
 
 
