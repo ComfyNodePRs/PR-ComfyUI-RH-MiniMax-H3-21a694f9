@@ -405,11 +405,15 @@ if io is not None:
 
             if mode == MODE_FL2VA:
                 # v2 家族（fl2va 分区），复刻 fl2va_* 示例工作流的链路
+                # 分区由所选权重名推导，不再有 partition 旋钮
                 model = h3_model or MiniMaxH3ModelLoader().load(
-                    "FL2VA", model_root, dtype)[0]
-                te = h3_text_encoder or MiniMaxH3TextEncoderLoader().load(
                     model_root, dtype)[0]
-                vae = h3_vae_bundle or MiniMaxH3VAELoader().load(model_root)[0]
+                # 分区随节点任务定，不能让 loader 自己回退：回退顺序 FL2VA 在前，
+                # 盖进 wrapper 的 partition 会与 task 对不上（validate_task_partition）
+                te = h3_text_encoder or MiniMaxH3TextEncoderLoader().load(
+                    model_root, dtype, partition="FL2VA")[0]
+                vae = h3_vae_bundle or MiniMaxH3VAELoader().load(
+                    model_root, partition="FL2VA")[0]
                 if first_frame is not None:
                     keyframes = MiniMaxH3FL2VAFirstFrameCondition().build(
                         first_frame, last_frame)[0]
@@ -546,10 +550,11 @@ if io is not None:
             dtype = "auto" if dtype is None else str(dtype)
 
             model = h3_model or MiniMaxH3ModelLoader().load(
-                "Ref2VA", model_root, dtype)[0]
-            te = h3_text_encoder or MiniMaxH3TextEncoderLoader().load(
                 model_root, dtype)[0]
-            vae = h3_vae_bundle or MiniMaxH3VAELoader().load(model_root)[0]
+            te = h3_text_encoder or MiniMaxH3TextEncoderLoader().load(
+                model_root, dtype, partition="Ref2VA")[0]
+            vae = h3_vae_bundle or MiniMaxH3VAELoader().load(
+                model_root, partition="Ref2VA")[0]
 
             references = None
             for image in image_list:

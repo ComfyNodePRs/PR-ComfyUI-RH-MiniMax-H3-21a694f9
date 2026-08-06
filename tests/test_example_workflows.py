@@ -261,18 +261,24 @@ class ExampleWorkflowTests(unittest.TestCase):
                     for component in ("ModelLoader", "TextEncoderLoader", "VAELoader"):
                         self.assertIn(f"RHMiniMaxH3Direct{component}", types)
                 continue
-            # The merged loaders are partition-agnostic by class; the partition
-            # lives in widgets_values[0], so assert on that instead.
+            # The merged loaders are partition-agnostic by class and expose no
+            # partition widget: the DiT weight name is what declares it.
+            from minimax_h3_nodes.api.loaders import _partition_from_selector
+
             partition = {"fl2va": "FL2VA", "ref2va": "Ref2VA"}[task]
             with self.subTest(workflow=name):
                 for component in ("ModelLoader", "TextEncoderLoader", "VAELoader"):
                     node_type = f"RHMiniMaxH3{component}"
                     self.assertIn(node_type, types)
-                # Only the DiT carries a partition; the text encoder and VAEs
-                # are shared across partitions and expose no such widget.
                 for node in workflow["nodes"]:
-                    if node["type"] == "RHMiniMaxH3ModelLoader":
-                        self.assertEqual(node["widgets_values"][0], partition)
+                    if node["type"] != "RHMiniMaxH3ModelLoader":
+                        continue
+                    # widgets: model_root, dtype, transformer_path
+                    selector = node["widgets_values"][2]
+                    self.assertEqual(
+                        _partition_from_selector(selector), partition,
+                        f"{selector!r} 必须指向 {partition} 分区",
+                    )
 
     def _source_of(self, workflow, node, slot_name):
         """Return the id of the node feeding ``slot_name``."""

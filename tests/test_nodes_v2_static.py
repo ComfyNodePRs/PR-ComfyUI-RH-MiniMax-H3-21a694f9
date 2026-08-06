@@ -502,11 +502,14 @@ if __name__ == "__main__":
 class MergedPartitionLoaderTests(unittest.TestCase):
     """The merged loaders must cover both partitions without losing options."""
 
-    def test_only_the_dit_exposes_partition(self):
-        """Partition is a real choice for the DiT only.
+    def test_no_loader_exposes_a_partition_widget(self):
+        """The partition is read off the selection, never asked for.
 
-        Both partitions ship byte-identical text encoders and VAEs, so a
-        partition widget on those two would be a knob that changes nothing.
+        Every DiT entry names its partition — the flat filenames through the
+        converter convention, the release directories through
+        ``MiniMax-H3-<partition>``.  A widget could then only restate the
+        choice or contradict it, so it is gone; TE and VAE never needed one
+        because both partitions ship byte-identical weights.
         """
         from minimax_h3_nodes.api.loaders import (
             MiniMaxH3ModelLoader,
@@ -515,11 +518,7 @@ class MergedPartitionLoaderTests(unittest.TestCase):
         )
 
         required = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
-        # partition leads so the node reads top-down
-        self.assertEqual(list(required)[0], "partition")
-        options, spec = required["partition"]
-        self.assertEqual(options, ["FL2VA", "Ref2VA"])
-        self.assertEqual(spec["default"], "FL2VA")
+        self.assertNotIn("partition", required)
 
         for cls in (MiniMaxH3TextEncoderLoader, MiniMaxH3VAELoader):
             with self.subTest(node=cls.__name__):
@@ -555,16 +554,29 @@ class MergedPartitionLoaderTests(unittest.TestCase):
         self.assertEqual(set(candidates), expected)
         self.assertEqual(len(candidates), len(set(candidates)), "duplicate candidates")
 
-    def test_model_loader_rejects_partition_weight_mismatch(self):
-        from minimax_h3_nodes.api.loaders import MiniMaxH3ModelLoader
+    def test_partition_is_derived_from_the_selected_weight(self):
+        """Both weight forms, and the FL2V spelling shipped on the platform."""
 
-        verdict = MiniMaxH3ModelLoader.VALIDATE_INPUTS(
-            model_root="MiniMax-H3",
-            transformer_path="MiniMax-H3-Ref2VA-int8_convrot.safetensors",
-            partition="FL2VA",
-        )
-        self.assertIsInstance(verdict, str)
-        self.assertIn("不匹配", verdict)
+        from minimax_h3_nodes.api.loaders import _partition_from_selector
+
+        cases = {
+            "MiniMax-H3-Ref2VA-int8_convrot.safetensors": "Ref2VA",
+            "MiniMax-H3-Ref2VA_Bf16.safetensors": "Ref2VA",
+            "MiniMax-H3-Ref2VA": "Ref2VA",
+            "MiniMax-H3-FL2VA-int8_convrot.safetensors": "FL2VA",
+            "MiniMax-H3-FL2V_Bf16.safetensors": "FL2VA",
+            "MiniMax-H3-FL2VA": "FL2VA",
+        }
+        for selector, expected in cases.items():
+            with self.subTest(selector=selector):
+                self.assertEqual(_partition_from_selector(selector), expected)
+
+    def test_unreadable_selector_defers_to_the_partition_fallback(self):
+        from minimax_h3_nodes.api.loaders import _partition_from_selector
+
+        for selector in ("", "custom_weights.safetensors"):
+            with self.subTest(selector=selector):
+                self.assertIsNone(_partition_from_selector(selector))
 
     def test_superseded_loaders_stay_registered_but_deprecated(self):
         """Saved graphs must keep resolving; the search list must not show them."""

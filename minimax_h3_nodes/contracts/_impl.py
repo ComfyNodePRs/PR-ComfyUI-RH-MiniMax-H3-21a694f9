@@ -2230,15 +2230,29 @@ def validate_component_for_task(
             f"{component_kind} 的 v1 wrapper 只允许 T2VA；"
             f"{normalized_task.upper()} 必须重新经过 task-aware v2 Loader"
         )
-    partition = validate_task_partition(normalized_task, component.get("partition"))
-    if is_v2 and normalize_task(component.get("task")) != normalized_task:
-        raise H3ContractError(
-            f"{component_kind}.task 必须明确等于当前 task {normalized_task!r}"
-        )
+    # Only the DiT weights are partition-specific.  The official FL2VA and
+    # Ref2VA releases share the same text encoder and dual VAE, so a wrapper
+    # for either shared component remains valid when the downstream task uses
+    # the other DiT partition.  Validate shared wrappers against the task they
+    # were loaded under (which preserves all source metadata/fingerprint
+    # checks below), while keeping model wrappers strictly task-aware.
+    shared_component = component_kind in {"text_encoder", "vae"}
+    component_task = normalized_task
+    if is_v2:
+        declared_component_task = normalize_task(component.get("task"))
+        if shared_component:
+            component_task = declared_component_task
+        elif declared_component_task != normalized_task:
+            raise H3ContractError(
+                f"{component_kind}.task 必须明确等于当前 task {normalized_task!r}"
+            )
+    partition = validate_task_partition(
+        component_task, component.get("partition")
+    )
     release_raw = component.get("release_metadata")
     release = validate_release_for_task(
         release_raw,
-        normalized_task,
+        component_task,
         allow_missing=True,
     )
     declared = component.get("tasks")
@@ -2255,7 +2269,7 @@ def validate_component_for_task(
         declared_task = normalize_task(value)
         validate_task_partition(declared_task, partition)
         tasks.append(declared_task)
-    if normalized_task not in tasks:
+    if not shared_component and normalized_task not in tasks:
         raise H3ContractError(
             f"{component_kind} 未声明 task {normalized_task!r}；tasks={tasks!r}"
         )
@@ -2421,8 +2435,17 @@ def validate_component_compatibility(
         for name, value in components.items()
         if value.get("release_fingerprint") is not None
     }
-    if len(set(release_fingerprints.values())) > 1:
-        raise H3ContractError("MiniMax-H3 v2 组件 release_fingerprint 不一致")
+    # TE and VAE must agree with each other because conditioning binds their
+    # exact component fingerprints.  They do not need to share the DiT's
+    # release fingerprint: those weights are common to both official
+    # partitions and may have been resolved through the other partition root.
+    shared_release_fingerprints = {
+        name: fingerprint
+        for name, fingerprint in release_fingerprints.items()
+        if name in {"text_encoder", "vae"}
+    }
+    if len(set(shared_release_fingerprints.values())) > 1:
+        raise H3ContractError("MiniMax-H3 TE/VAE release_fingerprint 不一致")
     clean["components"] = components
     clean.update(components)
 
@@ -2498,7 +2521,7 @@ def validate_component_compatibility(
                 raise H3ContractError(
                     "conditioning.release_fingerprint 必须是非空字符串"
                 )
-            for name, fingerprint in release_fingerprints.items():
+            for name, fingerprint in shared_release_fingerprints.items():
                 if fingerprint != conditioning_release:
                     raise H3ContractError(
                         f"conditioning 与 {name} release_fingerprint 不一致"
@@ -2524,11 +2547,11 @@ def validate_component_compatibility(
         if latent_release is not None:
             if not isinstance(latent_release, str) or not latent_release:
                 raise H3ContractError("av_latent.release_fingerprint 必须是非空字符串")
-            for name, fingerprint in release_fingerprints.items():
-                if fingerprint != latent_release:
-                    raise H3ContractError(
-                        f"av_latent 与 {name} release_fingerprint 不一致"
-                    )
+            model_release = release_fingerprints.get("model")
+            if model_release is not None and model_release != latent_release:
+                raise H3ContractError(
+                    "av_latent 与 model release_fingerprint 不一致"
+                )
         latent_vae = clean_latent.get("vae_fingerprint")
         if latent_vae is not None and "vae" in components:
             if latent_vae != components["vae"]["component_fingerprint"]:

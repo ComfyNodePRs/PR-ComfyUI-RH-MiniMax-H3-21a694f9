@@ -102,17 +102,39 @@ class WeightFilenameTests(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(classify_weight_filename(name), expected)
 
-    def test_unconvention_names_are_ignored_not_guessed(self):
+    def test_non_weight_files_and_shards_stay_out(self):
         from minimax_h3_nodes.runtime.h3_settings import classify_weight_filename
 
-        for name in (
-            "model-00001-of-00002.safetensors",
-            "unrelated.safetensors",
-            "MiniMax-H3.bin",
-            "MiniMax-H3-unknown.safetensors",
-        ):
+        for name in ("model-00001-of-00002.safetensors", "MiniMax-H3.bin"):
             with self.subTest(name=name):
                 self.assertIsNone(classify_weight_filename(name))
+
+    def test_unconvention_names_are_offered_as_unknown(self):
+        """约定外的 .safetensors 要列出来交给操作者，不能悄悄藏起来。
+
+        线上确有 ``MiniMax-H3-Ref2VA_Bf16.safetensors`` 这类命名；隐藏它们
+        会让人误以为模型没上传。类型和分区改由所选下拉的位置决定。
+        """
+
+        from minimax_h3_nodes.runtime.h3_settings import (
+            UNKNOWN_COMPONENT_KIND,
+            classify_weight_filename,
+        )
+
+        for name in ("unrelated.safetensors", "MiniMax-H3-unknown.safetensors"):
+            with self.subTest(name=name):
+                self.assertEqual(
+                    classify_weight_filename(name),
+                    (UNKNOWN_COMPONENT_KIND, None),
+                )
+
+    def test_underscore_after_the_partition_reads_as_that_partition(self):
+        from minimax_h3_nodes.runtime.h3_settings import classify_weight_filename
+
+        self.assertEqual(
+            classify_weight_filename("MiniMax-H3-Ref2VA_Bf16.safetensors"),
+            ("transformer", "ref2va"),
+        )
 
 
 class WeightsRootTests(unittest.TestCase):
@@ -121,11 +143,14 @@ class WeightsRootTests(unittest.TestCase):
 
         with _installation() as (_models, weights_root, _release):
             self.assertEqual(components.weights_root_paths(), [weights_root])
+            # 约定内的按类型/分区归位；约定外的（unrelated）对每种组件都列出，
+            # 由操作者按文件名判断，插件不替他筛掉。
             self.assertEqual(
                 [path.name for path in components.list_h3_weight_files("transformer")],
                 [
                     "MiniMax-H3-FL2VA-int8_convrot.safetensors",
                     "MiniMax-H3-Ref2VA-int8_convrot.safetensors",
+                    "unrelated.safetensors",
                 ],
             )
             self.assertEqual(
@@ -135,7 +160,10 @@ class WeightsRootTests(unittest.TestCase):
                         "transformer", "fl2va"
                     )
                 ],
-                ["MiniMax-H3-FL2VA-int8_convrot.safetensors"],
+                [
+                    "MiniMax-H3-FL2VA-int8_convrot.safetensors",
+                    "unrelated.safetensors",
+                ],
             )
             # TE / VAE 不带分区标记，两个分区共用同一份文件
             for kind in ("text_encoder", "video_vae", "audio_vae"):
@@ -160,23 +188,33 @@ class WeightsRootTests(unittest.TestCase):
                 components.validate_weight_partition(
                     fl2va, "ref2va", kind="transformer"
                 )
-            # 类型也必须对得上，避免把 VAE 权重塞进 DiT loader
+            # 命名符合约定时，类型仍然必须对得上：不会把 VAE 塞进 DiT loader
             with self.assertRaises(components.H3ComponentError):
                 components.validate_weight_partition(
                     weights_root / "MiniMax-H3-video_vae.safetensors",
                     "fl2va",
                     kind="transformer",
                 )
-            with self.assertRaises(components.H3ComponentError):
+            # 约定外的名字不判类型也不判分区：按操作者选的位置采信
+            unconventional = weights_root / "unrelated.safetensors"
+            self.assertEqual(
                 components.validate_weight_partition(
-                    weights_root / "unrelated.safetensors",
-                    "fl2va",
-                    kind="transformer",
-                )
+                    unconventional, "fl2va", kind="transformer"
+                ),
+                unconventional.resolve(),
+            )
+            self.assertEqual(
+                components.validate_weight_partition(
+                    unconventional, "ref2va", kind="audio_vae"
+                ),
+                unconventional.resolve(),
+            )
 
 
 class ComboTests(unittest.TestCase):
-    def test_each_combo_lists_only_its_own_component_type(self):
+    def test_each_combo_lists_its_own_type_plus_unconventional_names(self):
+        """约定内的名字按类型分流；约定外的在每个下拉里都出现。"""
+
         from minimax_h3_nodes.api import _shared
 
         with _installation():
@@ -184,6 +222,12 @@ class ComboTests(unittest.TestCase):
                 kind: set(_shared._component_model_choices(kind, "fl2va"))
                 for kind in _shared.H3_COMPONENT_KINDS
             }
+        # 约定外的名字对每种组件都可选
+        for kind, names in choices.items():
+            with self.subTest(kind=kind):
+                self.assertIn("unrelated.safetensors", names)
+        choices = {kind: names - {"unrelated.safetensors"}
+                   for kind, names in choices.items()}
         self.assertEqual(
             choices["transformer"],
             {"MiniMax-H3-FL2VA-int8_convrot.safetensors", "MiniMax-H3-FL2VA"},

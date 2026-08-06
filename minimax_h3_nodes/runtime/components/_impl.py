@@ -22,6 +22,7 @@ from ..h3_settings import (
     INT8_TE_DIRNAME,
     VAE_MERGED_DIRNAME,
     VIDEO_VAE_DIRNAME,
+    UNKNOWN_COMPONENT_KIND,
     WEIGHTS_ROOT_DIRNAME,
     classify_weight_filename,
 )
@@ -120,7 +121,13 @@ def list_h3_weight_files(
             if classified is None:
                 continue
             file_kind, file_partition = classified
-            if wanted_kind is not None and file_kind != wanted_kind:
+            # 未知命名的权重对每种组件都列出：文件名是操作者唯一的判断依据，
+            # 由他自己决定填进哪个下拉，插件不替他筛掉。
+            if (
+                wanted_kind is not None
+                and file_kind != wanted_kind
+                and file_kind != UNKNOWN_COMPONENT_KIND
+            ):
                 continue
             # partition=None 的权重（TE / VAE）两个分区共用，不做分区过滤。
             if (
@@ -188,6 +195,14 @@ def validate_weight_partition(
             "converter naming convention and carries no partition proof"
         )
     file_kind, declared = classified
+    # 未知命名不判类型也不判分区：操作者是照着文件名选的，按他选的位置采信。
+    if file_kind == UNKNOWN_COMPONENT_KIND:
+        LOGGER.warning(
+            "MiniMax-H3 权重 %s 命名不符合转换器约定，按所选的 %s/%s 采信；"
+            "选错组件或分区不会在此拦截",
+            resolved.name, kind, normalized,
+        )
+        return resolved
     if file_kind != str(kind).strip().lower():
         raise H3ComponentError(
             f"MiniMax-H3 weight file {resolved.name!r} is a {file_kind!r} "

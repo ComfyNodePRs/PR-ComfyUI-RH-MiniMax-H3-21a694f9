@@ -125,6 +125,46 @@ class RegistrationTests(unittest.TestCase):
                 self.assertTrue(name.endswith("(Legacy)"), node_id)
 
 
+class PartitionRoutingTests(unittest.TestCase):
+    """The unified TE/VAE loaders must not pick the partition themselves.
+
+    Their fallback tries FL2VA first; since both partitions ship identical
+    weights it always succeeds, stamping partition="fl2va" on the wrapper.
+    Ref2VAEncode then rejects it via validate_task_partition.  Callers that
+    know their task must pass ``partition`` explicitly.
+    """
+
+    SOURCE = (ROOT / "minimax_h3_nodes" / "api" / "all_in_one.py").read_text(
+        encoding="utf-8")
+
+    def test_unified_loaders_are_always_called_with_a_partition(self):
+        import re
+
+        for match in re.finditer(
+            r"MiniMaxH3(?:TextEncoder|VAE)Loader\(\)\.load\((.*?)\)\[0\]",
+            self.SOURCE, re.S,
+        ):
+            with self.subTest(call=match.group(0)[:60]):
+                self.assertIn("partition=", match.group(1))
+
+    def test_refgen_uses_the_ref2va_partition(self):
+        head, _, refgen = self.SOURCE.partition("class MiniMaxH3RefGen")
+        self.assertTrue(refgen)
+        self.assertIn('partition="Ref2VA"', refgen)
+        self.assertNotIn('partition="FL2VA"', refgen)
+
+    def test_loader_signature_accepts_an_explicit_partition(self):
+        import inspect
+
+        from minimax_h3_nodes.api import loaders
+
+        for name in ("MiniMaxH3TextEncoderLoader", "MiniMaxH3VAELoader"):
+            with self.subTest(loader=name):
+                sig = inspect.signature(getattr(loaders, name).load)
+                self.assertIn("partition", sig.parameters)
+                self.assertIsNone(sig.parameters["partition"].default)
+
+
 class UiExampleTests(unittest.TestCase):
     """UI-format graphs the user can drag onto the canvas directly."""
 

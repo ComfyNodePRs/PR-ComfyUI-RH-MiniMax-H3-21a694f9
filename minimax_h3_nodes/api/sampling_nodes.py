@@ -501,11 +501,9 @@ class MiniMaxH3DualSigmaSampler:
                 path_key="transformer_path",
                 fingerprint_key="transformer_fingerprint",
             )
-            encoded_release = clean_conditioning.get("release_fingerprint")
-            if encoded_release != release_fingerprint:
-                raise ValueError(
-                    "conditioning 的 TE/VAE release 与 sampler DiT release 不一致"
-                )
+            # TE/VAE are shared by FL2VA and Ref2VA.  Conditioning records the
+            # source release used to resolve those components, which may
+            # legitimately differ from the selected partition-specific DiT.
             _check_interrupted()
             packed = _build_v2_packed(
                 clean_conditioning,
@@ -725,5 +723,4 @@ class MiniMaxH3EncodeVideoAVLatent:  # IMAGE→video latent 写入 Empty AV 壳�
             )
             out["release_fingerprint"] = _wrapper_release_fingerprint(vae_wrapper)
         return (out,)
-
 

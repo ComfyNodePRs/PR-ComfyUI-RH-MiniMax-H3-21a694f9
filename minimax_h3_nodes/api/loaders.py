@@ -784,15 +784,22 @@ def _merged_component_input(prefix: str, label: str):
     return (choices, spec)
 
 
-def _load_with_partition_fallback(loader, bound_load, *args):
-    """Run ``bound_load`` under each partition until one resolves.
+def _load_with_partition_fallback(loader, bound_load, *args, partition=None):
+    """Run ``bound_load`` under ``partition``, or try each until one resolves.
 
     Only for components both partitions ship identically (text encoder, VAEs).
-    The partition is still needed to locate a directory-form selection, but the
-    user has nothing to choose between, so try the default first and fall back
-    rather than surfacing a knob.  A deployment carrying only one partition
-    therefore still works.
+
+    The fallback exists because the standalone loader nodes have no partition
+    widget — the weights are the same either way, so the knob would be noise.
+    But the resolved partition is *also* stamped into the wrapper and later
+    compared against the task (``validate_task_partition``), so "whichever
+    resolves first" is only safe when the caller has no task in mind.  Callers
+    that do know their task must pass ``partition`` explicitly; otherwise the
+    FL2VA-first order would label a Ref2VA run as ``fl2va`` and fail encode.
     """
+    if partition is not None:
+        loader._apply_partition(partition)
+        return bound_load(*args)
     failures = []
     for key in _PARTITION_TASKS:
         loader._apply_partition(key)
@@ -821,14 +828,40 @@ class _MergedPartitionLoaderMixin:
         self.TASK = _PARTITION_TASKS[key]
 
 
+def _partition_from_selector(selector: str) -> str | None:
+    """UI label of the partition a DiT selection names, or None if unreadable.
+
+    Both weight forms carry it: the flat filename via the converter naming
+    convention, the release directory via ``MiniMax-H3-<partition>``.
+    """
+
+    from ..runtime.h3_settings import classify_weight_filename
+
+    text = str(selector or "").strip()
+    if not text:
+        return None
+    classified = classify_weight_filename(text)
+    if classified is not None and classified[1] is not None:
+        return _partition_label(classified[1])
+    lowered = text.lower()
+    for label in _PARTITION_TASKS:
+        if lowered == bf16_dit_model_name(label).lower():
+            return label
+    return None
+
+
 class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelLoader):
-    """DiT loader for either partition; replaces the FL2VA/Ref2VA pair."""
+    """DiT loader for either partition; replaces the FL2VA/Ref2VA pair.
+
+    No partition widget: every entry in the dropdown names its partition, so
+    the knob could only ever restate the choice or contradict it.  A selection
+    whose name carries no partition falls back to trying both.
+    """
 
     @classmethod
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "partition": _partition_input(),
                 "model_root": _model_root_input(),
                 "dtype": (
                     ["auto", "bfloat16", "float16"],
@@ -846,18 +879,6 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
 
     @classmethod
     def VALIDATE_INPUTS(cls, model_root="MiniMax-H3", transformer_path=None, **kwargs):
-        # The dropdown lists both partitions, so guard against a DiT that does
-        # not belong to the selected one -- otherwise the mismatch would only
-        # surface deep inside release resolution.
-        partition = str(kwargs.pop("partition", _PARTITION_DEFAULT)).strip()
-        if partition not in _PARTITION_TASKS:
-            return f"未知分区 {partition!r}"
-        if isinstance(transformer_path, str) and transformer_path:
-            other = "Ref2VA" if partition == "FL2VA" else "FL2VA"
-            if other.lower() in transformer_path.lower():
-                return (
-                    f"partition={partition} 与 DiT 权重 {transformer_path!r} 不匹配"
-                )
         root_check = _validate_model_root_input(model_root=model_root, **kwargs)
         if root_check is not True:
             return root_check
@@ -865,9 +886,12 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
             return True
         return _validate_explicit_component_input(transformer_path, "DiT")
 
-    def load(self, partition: str, model_root: str, dtype: str, transformer_path: str = ""):
-        self._apply_partition(partition)
-        return super().load(model_root, dtype, transformer_path)
+    def load(self, model_root: str, dtype: str, transformer_path: str = ""):
+        partition = _partition_from_selector(transformer_path)
+        return _load_with_partition_fallback(
+            self, super().load, model_root, dtype, transformer_path,
+            partition=partition,
+        )
 
 
 class MiniMaxH3TextEncoderLoader(
@@ -897,9 +921,11 @@ class MiniMaxH3TextEncoderLoader(
             }
         }
 
-    def load(self, model_root: str, dtype: str, text_encoder_path: str = ""):
+    def load(self, model_root: str, dtype: str, text_encoder_path: str = "",
+             partition: str | None = None):
         return _load_with_partition_fallback(
-            self, super().load, model_root, dtype, text_encoder_path
+            self, super().load, model_root, dtype, text_encoder_path,
+            partition=partition,
         )
 
 
@@ -929,7 +955,9 @@ class MiniMaxH3VAELoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitVAELoade
         model_root: str,
         video_vae_path: str = "",
         audio_vae_path: str = "",
+        partition: str | None = None,
     ):
         return _load_with_partition_fallback(
-            self, super().load, model_root, video_vae_path, audio_vae_path
+            self, super().load, model_root, video_vae_path, audio_vae_path,
+            partition=partition,
         )

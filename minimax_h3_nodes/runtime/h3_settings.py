@@ -146,12 +146,31 @@ FRAME_RATE_ROPE_FREQ_PROFILES = ("hard", "linear", "smoothstep")
 FRAME_RATE_ROPE_SIGMA_PROFILES = ("constant", "linear", "smoothstep")
 
 
+#: 命名不符合约定的权重文件的类型占位。调用方知道自己在填哪个组件、要哪个
+#: 分区，所以这类文件照样列出来，由操作者按文件名判断。
+UNKNOWN_COMPONENT_KIND = "unknown"
+
+#: 文件名里可能出现的分区写法 → 规范分区。长的排前面，避免 fl2v 抢在 fl2va 前
+#: 匹配。fl2v 是线上实际发布的 MiniMax-H3-FL2V_Bf16.safetensors 用的写法。
+_PARTITION_NAME_TOKENS = (
+    ("fl2va", "fl2va"),
+    ("fl2v", "fl2va"),
+    ("ref2va", "ref2va"),
+)
+
+
 def classify_weight_filename(name: str) -> tuple[str, str | None] | None:
     """Map a flat weight filename to ``(component kind, partition | None)``.
 
     The converters deliberately encode model, component type and quantization
     format in the filename, so the flat weights root needs no sidecar to be
     classified.  ``None`` partition means the weights serve both partitions.
+
+    Returns ``None`` only for non-weight files.  A ``.safetensors`` whose name
+    does not follow the convention is reported as ``(UNKNOWN_COMPONENT_KIND,
+    None)`` rather than dropped: the caller already knows which component it is
+    filling and which partition it wants, so it can offer the file and let the
+    operator judge by name.
     """
 
     stem = str(name).strip()
@@ -161,19 +180,19 @@ def classify_weight_filename(name: str) -> tuple[str, str | None] | None:
     lowered = stem.lower()
     if lowered.startswith(f"{MODEL_NAME.lower()}-"):
         suffix = lowered[len(MODEL_NAME) + 1 :]
-        for partition in ("fl2va", "ref2va"):
-            if suffix == partition or suffix.startswith(f"{partition}-"):
+        for token, partition in _PARTITION_NAME_TOKENS:
+            if suffix == token or suffix.startswith((f"{token}-", f"{token}_")):
                 return ("transformer", partition)
         if suffix == VIDEO_VAE_DIRNAME or suffix.startswith(f"{VIDEO_VAE_DIRNAME}-"):
             return (VIDEO_VAE_DIRNAME, None)
         if suffix == AUDIO_VAE_DIRNAME or suffix.startswith(f"{AUDIO_VAE_DIRNAME}-"):
             return (AUDIO_VAE_DIRNAME, None)
-        return None
+        return (UNKNOWN_COMPONENT_KIND, None)
     if lowered == TEXT_ENCODER_MODEL_SLUG or lowered.startswith(
         f"{TEXT_ENCODER_MODEL_SLUG}-"
     ):
         return ("text_encoder", None)
-    return None
+    return (UNKNOWN_COMPONENT_KIND, None)
 
 
 def int8_dit_filename(partition: str | None = None) -> str:  # MiniMax-H3+模型类型+量化格式

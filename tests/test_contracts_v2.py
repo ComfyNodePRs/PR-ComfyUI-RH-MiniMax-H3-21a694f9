@@ -890,6 +890,26 @@ class V2CompatibilityTests(unittest.TestCase):
                 ),
             )
 
+    def test_ref2va_accepts_shared_te_and_vae_loaded_from_fl2va(self):
+        """Only the DiT is partition-specific; TE/VAE are shared weights."""
+
+        text_encoder = _component("text_encoder", H3_TASK_FL2VA)
+        vae = _component("vae", H3_TASK_FL2VA)
+        result = validate_component_compatibility(
+            task=H3_TASK_REF2VA,
+            text_encoder=text_encoder,
+            vae=vae,
+        )
+        self.assertEqual(result["text_encoder"]["partition"], H3_T2VA_PARTITION)
+        self.assertEqual(result["vae"]["partition"], H3_T2VA_PARTITION)
+
+    def test_ref2va_still_rejects_fl2va_dit(self):
+        with self.assertRaises(H3ContractError):
+            validate_component_compatibility(
+                task=H3_TASK_REF2VA,
+                model=_component("model", H3_TASK_FL2VA),
+            )
+
     def test_conditioning_target_and_latent_share_task(self):
         keyframes = [make_fl2va_keyframe(_media(), 0)]
         target = resolve_fl2va_target_v2(

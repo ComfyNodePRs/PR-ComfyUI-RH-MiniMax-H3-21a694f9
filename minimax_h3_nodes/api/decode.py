@@ -36,10 +36,6 @@ class MiniMaxH3DecodeAV:
                 av_latent=latent,
             )
             vae_wrapper = compatibility["vae"]
-            expected_release = latent.get("release_fingerprint")
-            actual_release = _wrapper_release_fingerprint(vae_wrapper)
-            if expected_release != actual_release:
-                raise ValueError("sampled latent 与 Decode VAE 不属于同一 release")
             expected_vae = latent.get("vae_fingerprint")
             actual_vae = _wrapper_component_fingerprint(
                 vae_wrapper,
@@ -108,5 +104,4 @@ class MiniMaxH3DecodeAV:
         except Exception as exc:
             logging.getLogger(__name__).warning("H3 sidecar 写入失败: %s", exc)
         return (frames, audio)
-
 

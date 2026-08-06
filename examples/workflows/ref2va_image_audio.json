@@ -66,7 +66,6 @@
         "Node name for S&R": "RHMiniMaxH3ModelLoader"
       },
       "widgets_values": [
-        "Ref2VA",
         "MiniMax-H3",
         "auto",
         "MiniMax-H3-Ref2VA-int8_convrot.safetensors"
