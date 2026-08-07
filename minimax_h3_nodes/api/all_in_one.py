@@ -26,7 +26,13 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from ..contracts import H3_ASPECT_RATIOS
+from ..contracts import (
+    H3_ASPECT_RATIOS,
+    H3_MODEL_SCHEMA,
+    H3_MODEL_SCHEMA_V2,
+    H3_TASK_T2VA,
+    validate_task_partition,
+)
 from ..runtime.h3_settings import (
     ACCEL_MODE_CHOICES,
     ACCEL_OFF,
@@ -140,6 +146,7 @@ if io is not None:
         TEXT_ENCODER_TYPE,
         VAE_BUNDLE_TYPE,
         _model_root_input,
+        _require_wrapper_schema,
     )
     from .conditioning import (
         MiniMaxH3FL2VAEncode,
@@ -430,9 +437,18 @@ if io is not None:
                 av_latent = MiniMaxH3EmptyAVLatent().generate(target)[0]
                 denoise_video = True
             else:
-                # t2va / v2a 走已验证的 Direct(v1) 链路（同 t2va / v2a 示例工作流）
+                # T2VA/V2A 保留 v1 数据链路，但端口同时兼容 Direct(v1)
+                # 与合并 Loader(v2) 的 wrapper。
                 model = h3_model or MiniMaxH3DirectModelLoader().load(
                     model_root, dtype)[0]
+                model = _require_wrapper_schema(
+                    model,
+                    (H3_MODEL_SCHEMA, H3_MODEL_SCHEMA_V2),
+                    "h3_model",
+                )
+                # T2VA/V2A share the FL2VA DiT partition.  A merged V2 loader
+                # is valid here, but a Ref2VA DiT must still fail immediately.
+                validate_task_partition(H3_TASK_T2VA, model.get("partition"))
                 te = h3_text_encoder or MiniMaxH3DirectTextEncoderLoader().load(
                     model_root, dtype)[0]
                 vae = h3_vae_bundle or MiniMaxH3DirectVAELoader().load(model_root)[0]

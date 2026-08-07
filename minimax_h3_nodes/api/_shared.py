@@ -1257,20 +1257,31 @@ def _wrapper_value(wrapper: Any, *names: str) -> Any | None:
     return None
 
 
-def _unwrap_runtime_handle(
+def _require_wrapper_schema(
     wrapper: Any,
     expected_schema: str | Sequence[str],
     label: str,
-):
+) -> Mapping[str, Any]:
     schemas = (
         (expected_schema,)
         if isinstance(expected_schema, str)
         else tuple(expected_schema)
     )
     if not isinstance(wrapper, Mapping) or wrapper.get("schema") not in schemas:
+        actual = wrapper.get("schema") if isinstance(wrapper, Mapping) else None
         raise TypeError(
-            f"{label} 端口不是 MiniMax-H3 Direct loader 的输出"
+            f"{label} 端口不是 MiniMax-H3 Loader 的输出；"
+            f"期望 schema={schemas!r}，实际 {actual!r}"
         )
+    return wrapper
+
+
+def _unwrap_runtime_handle(
+    wrapper: Any,
+    expected_schema: str | Sequence[str],
+    label: str,
+):
+    wrapper = _require_wrapper_schema(wrapper, expected_schema, label)
     handle = wrapper.get("handle")
     if handle is None:
         raise RuntimeError(f"{label} wrapper 缺少 runtime handle")

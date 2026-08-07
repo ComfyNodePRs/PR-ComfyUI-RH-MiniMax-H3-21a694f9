@@ -681,7 +681,9 @@ class MiniMaxH3T2VATextEncode:
 
     def encode(self, h3_text_encoder: Mapping[str, Any], prompt: str):
         handle = _unwrap_runtime_handle(
-            h3_text_encoder, H3_TEXT_ENCODER_SCHEMA, "h3_text_encoder"
+            h3_text_encoder,
+            (H3_TEXT_ENCODER_SCHEMA, H3_TEXT_ENCODER_SCHEMA_V2),
+            "h3_text_encoder",
         )
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("prompt 不能为空")
@@ -719,5 +721,4 @@ class MiniMaxH3UnsupportedConditioning:
             "MiniMaxH3UnsupportedConditioning 是旧工作流的迁移错误占位节点；"
             f"请删除它并连接新的 {destination} 节点。"
         )
-
 

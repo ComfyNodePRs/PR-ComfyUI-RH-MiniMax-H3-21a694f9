@@ -46,14 +46,11 @@ class MiniMaxH3DecodeAV:
             if not expected_vae or expected_vae != actual_vae:
                 raise ValueError("sampled latent 与 Decode VAE 的 component fingerprint 不一致")
         else:
-            if (
-                not isinstance(h3_vae_bundle, Mapping)
-                or h3_vae_bundle.get("schema") != H3_VAE_SCHEMA
-            ):
-                raise TypeError(
-                    "h3_vae_bundle 端口不是 RunningHub MiniMax H3 Dual VAE Loader 的输出"
-                )
-            vae_wrapper = h3_vae_bundle
+            vae_wrapper = _require_wrapper_schema(
+                h3_vae_bundle,
+                (H3_VAE_SCHEMA, H3_VAE_SCHEMA_V2),
+                "h3_vae_bundle",
+            )
             latent = validate_av_latent(sampled_av_latent)
         if not latent.get("sampled", False):
             raise ValueError(
