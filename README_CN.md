@@ -163,6 +163,10 @@ ModelPatcher 受管权重但仍把小批量逐步投影合成一次大批量计�
 - `OPT_TEXT_ENCODER_RESIDENCY`：显存不少于 64 GiB 时允许 Qwen 暂驻，较小显存仍立即
   offload；阶段切换改为 `free_memory(required)`，不再无条件清空全部 Comfy 模型；
 - `OPT_VAE_RESIDENCY`：VAE offload 后跳过 `soft_empty_cache`，便于连续任务回载；
+- Decode 是强制显存阶段边界：进入视频/音频 VAE 前冷卸载 H3 的 DiT/Qwen 租约；
+  temporal decode 只在 GPU 保留当前 chunk，完成帧默认累计到 CPU，因此 15 秒输出不再
+  按完整帧数线性占用显存。调试回退可设置
+  `MINIMAX_H3_VAE_DECODER_STREAM_OUTPUT_DEVICE=keep`；
 - `OPT_COMFY_NATIVE_PREFETCH`：INT8/VBAR DiT 复用 Comfy 原生 block 预取队列，让下一层
   权重传输与当前层计算重叠；
 - `FORCE_ABSOLUTE_MODEL_ROOTS`：`True` 时 loader COMBO 一律写绝对路径；默认 `False`，

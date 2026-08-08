@@ -494,6 +494,54 @@ class NodeV2StaticTests(unittest.TestCase):
             events, ["to", "body", "offload", "soft_empty_cache"]
         )
 
+    def test_video_decode_reserve_is_chunk_bounded_for_15_seconds(self):
+        from minimax_h3_nodes import nodes
+        from minimax_h3_nodes.runtime.h3_settings import (
+            VAE_DECODE_WORKSPACE_MULTIPLIER,
+            VAE_PHASE_MEMORY_RESERVE,
+        )
+
+        adapter = types.SimpleNamespace(
+            model=types.SimpleNamespace(tokens_chunk_size=5, vae_ratio_t=17)
+        )
+        five_seconds = nodes._video_decode_reserve_bytes(
+            adapter,
+            {"frame_count": 124, "height": 1024, "width": 1024},
+        )
+        fifteen_seconds = nodes._video_decode_reserve_bytes(
+            adapter,
+            {"frame_count": 362, "height": 1024, "width": 1024},
+        )
+        expected = VAE_PHASE_MEMORY_RESERVE + (
+            85 * 1024 * 1024 * 3 * 4 * VAE_DECODE_WORKSPACE_MULTIPLIER
+        )
+        self.assertEqual(five_seconds, expected)
+        self.assertEqual(fifteen_seconds, expected)
+
+    def test_prepare_phase_memory_clears_h3_residency_first(self):
+        from minimax_h3_nodes.api import _shared
+
+        events = []
+        adapter = types.SimpleNamespace(parameters=lambda: [], buffers=lambda: [])
+        management = types.SimpleNamespace(
+            free_memory=lambda required, device: events.append(
+                ("comfy", required, device)
+            )
+        )
+        residency = types.SimpleNamespace(
+            free_memory=lambda: events.append(("h3",))
+        )
+        with mock.patch.object(_shared, "model_management", management), mock.patch(
+            "minimax_h3_nodes.runtime.residency.get_residency_manager",
+            return_value=residency,
+        ):
+            required = _shared._prepare_phase_memory(
+                adapter, "cuda:0", reserve_bytes=7 << 30
+            )
+        self.assertEqual(required, 7 << 30)
+        self.assertEqual(events[0], ("h3",))
+        self.assertEqual(events[1], ("comfy", 7 << 30, "cuda:0"))
+
 
 if __name__ == "__main__":
     unittest.main()

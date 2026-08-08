@@ -53,6 +53,26 @@ def _resolve_temporal_stream_cat():
     return raw not in ("0", "false", "no", "off", "disable", "disabled")
 
 
+def _resolve_temporal_stream_output_device(input_device):
+    """Keep completed decode chunks off CUDA by default.
+
+    Only the active temporal chunk needs to remain on the accelerator.  The
+    final ComfyUI IMAGE batch is consumed from host memory, so accumulating it
+    on CUDA creates a duration-proportional peak with no compute benefit.
+    """
+    raw = os.environ.get(
+        "MINIMAX_H3_VAE_DECODER_STREAM_OUTPUT_DEVICE", "cpu"
+    ).strip().lower()
+    if raw in ("", "cpu", "host"):
+        return torch.device("cpu")
+    if raw in ("keep", "input", "same", "cuda"):
+        return torch.device(input_device)
+    raise ValueError(
+        "MINIMAX_H3_VAE_DECODER_STREAM_OUTPUT_DEVICE must be cpu|keep, "
+        f"got {raw!r}"
+    )
+
+
 class AutoencoderKL(ModelMixin, ConfigMixin, FromOriginalModelMixin):
     r"""
     Abstract shared base for the MiniMax H3 visual VAE.
@@ -617,6 +637,7 @@ class AutoencoderKL(ModelMixin, ConfigMixin, FromOriginalModelMixin):
         logical_frames = 0
         dropped_frames = 0
         decoded_count = 0
+        output_device = _resolve_temporal_stream_output_device(z.device)
 
         def write_part(part):
             nonlocal dec, write_pos, logical_frames, dropped_frames
@@ -627,13 +648,15 @@ class AutoencoderKL(ModelMixin, ConfigMixin, FromOriginalModelMixin):
             if dec is None:
                 out_shape = list(part.shape)
                 out_shape[2] = output_frames
-                dec = torch.empty(out_shape, dtype=part.dtype, device=part.device)
+                dec = torch.empty(
+                    out_shape, dtype=part.dtype, device=output_device
+                )
 
             remaining = int(dec.shape[2]) - write_pos
             copy_frames = min(part_frames, max(0, remaining))
             if copy_frames > 0:
                 dec[:, :, write_pos : write_pos + copy_frames, :, :].copy_(
-                    part[:, :, :copy_frames, :, :]
+                    part[:, :, :copy_frames, :, :], non_blocking=False
                 )
                 write_pos += copy_frames
             dropped_frames += part_frames - copy_frames

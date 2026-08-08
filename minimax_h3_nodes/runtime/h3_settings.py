@@ -90,6 +90,8 @@ OPT_TEXT_ENCODER_RESIDENCY = True  # 高显存机器允许 Qwen 等待 Comfy 按
 TEXT_ENCODER_RESIDENCY_MIN_VRAM = 64 << 30
 OPT_VAE_RESIDENCY = True  # VAE session 短 TTL 复用
 VAE_PHASE_MEMORY_RESERVE = 4 << 30  # VAE 权重之外的输入/工作区预留
+VAE_DECODE_ACTIVE_FRAME_FALLBACK = 85  # 单个 temporal decode chunk 的保守帧数
+VAE_DECODE_WORKSPACE_MULTIPLIER = 3  # chunk RGB 输出之外的反归一化/卷积工作区倍数
 OPT_WRITE_SIDECAR = True  # Decode 旁写 JSON 元数据
 FORCE_ABSOLUTE_MODEL_ROOTS = False  # True=COMBO 一律写绝对路径；False 时同名冲突才回退绝对路径
 # ---- 可观测性 / 基准 ----

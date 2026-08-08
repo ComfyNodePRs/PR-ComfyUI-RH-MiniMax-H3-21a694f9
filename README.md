@@ -179,6 +179,11 @@ Lifecycle/cache flags (all in `h3_settings.py`):
   smaller cards offload immediately. Phase transitions use
   `free_memory(required)` instead of globally flushing every Comfy model;
 - `OPT_VAE_RESIDENCY`: skip `soft_empty_cache` after VAE offload for faster reload;
+- Decode is a hard VRAM phase boundary: H3 DiT/Qwen leases are cold-offloaded
+  before either VAE runs. Temporal decode keeps only the active chunk on CUDA
+  and accumulates completed frames on CPU, so a 15-second output no longer
+  consumes CUDA memory linearly with its full frame count. Set
+  `MINIMAX_H3_VAE_DECODER_STREAM_OUTPUT_DEVICE=keep` only as a debug rollback;
 - `OPT_COMFY_NATIVE_PREFETCH`: INT8/VBAR DiT uses Comfy's native block prefetch
   queue to overlap the next weight transfer with current-block compute;
 - `FORCE_ABSOLUTE_MODEL_ROOTS`: `True` forces absolute roots in the COMBO;

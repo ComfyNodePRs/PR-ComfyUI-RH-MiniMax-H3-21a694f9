@@ -1585,15 +1585,22 @@ def _transformer_session(
 
 
 @contextmanager
-def _vae_device_session(adapter: Any, load_device: Any):
+def _vae_device_session(
+    adapter: Any,
+    load_device: Any,
+    *,
+    reserve_bytes: int | None = None,
+):
     """Keep partial VAE moves inside an unconditional cleanup boundary.
 
-    OPT_VAE_RESIDENCY：offload 到 CPU 后跳过 soft_empty_cache，便于同 Worker
-    连续任务快速回载；仍保证 video/audio 不同时高峰驻留（串行 session）。
+    VAE 是独立于 DiT/Qwen 的高峰阶段。进入 session 前强制清空 H3 驻留
+    租约，避免上一阶段权重与 VAE 解码工作区叠加；video/audio 仍串行驻留。
     """
     from ..runtime.h3_settings import OPT_VAE_RESIDENCY
     try:
-        _prepare_phase_memory(adapter, load_device)
+        _prepare_phase_memory(
+            adapter, load_device, reserve_bytes=reserve_bytes
+        )
         adapter.to(load_device)
         yield adapter
     finally:
@@ -1633,19 +1640,39 @@ def _module_storage_bytes(adapter: Any) -> int:
     return total
 
 
-def _prepare_phase_memory(adapter: Any, load_device: Any) -> int:
+def _prepare_phase_memory(
+    adapter: Any,
+    load_device: Any,
+    *,
+    reserve_bytes: int | None = None,
+) -> int:
     """Ask Comfy to free only enough memory for a VAE phase.
 
-    This preserves dynamic DiT/Qwen residency on large cards while still
-    evicting enough managed weights on 24/48 GB cards before the direct VAE
-    adapter moves to CUDA.
+    ``reserve_bytes`` describes the active decode chunk and its CUDA
+    workspace. It deliberately excludes completed frames because the
+    streaming decoder stores those on CPU.
     """
     from ..runtime.h3_settings import VAE_PHASE_MEMORY_RESERVE
+
+    # Comfy 的 free_memory 只能驱逐其认识的 ModelPatcher；H3 的 warm lease
+    # 还可能持有直接管理的 DiT/Qwen。VAE 阶段优先保证峰值安全，主动冷卸载。
+    try:
+        from ..runtime.residency import get_residency_manager
+
+        get_residency_manager().free_memory()
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "H3 residency cleanup before VAE failed: %s", exc
+        )
 
     free_memory = getattr(model_management, "free_memory", None)
     if not callable(free_memory) or not str(load_device).startswith("cuda"):
         return 0
-    required = _module_storage_bytes(adapter) + int(VAE_PHASE_MEMORY_RESERVE)
+    reserve = max(
+        int(VAE_PHASE_MEMORY_RESERVE),
+        int(reserve_bytes or 0),
+    )
+    required = _module_storage_bytes(adapter) + reserve
     free_memory(required, load_device)
     logging.getLogger(__name__).info(
         "H3 phase memory prepared required=%.2fGiB device=%s",
@@ -1653,6 +1680,37 @@ def _prepare_phase_memory(adapter: Any, load_device: Any) -> int:
         load_device,
     )
     return required
+
+
+def _video_decode_reserve_bytes(adapter: Any, target: Mapping[str, Any]) -> int:
+    """Estimate the bounded CUDA working set for one temporal decode chunk.
+
+    The streaming decoder writes completed chunks to CPU, so the reserve is
+    based on the largest active chunk rather than the full video duration.
+    """
+    from ..runtime.h3_settings import (
+        VAE_DECODE_ACTIVE_FRAME_FALLBACK,
+        VAE_DECODE_WORKSPACE_MULTIPLIER,
+        VAE_PHASE_MEMORY_RESERVE,
+    )
+
+    model = getattr(adapter, "model", None) or adapter
+    tokens = int(getattr(model, "tokens_chunk_size", 0) or 0)
+    ratio_t = int(getattr(model, "vae_ratio_t", 0) or 0)
+    active_frames = tokens * ratio_t
+    if active_frames <= 0:
+        active_frames = int(VAE_DECODE_ACTIVE_FRAME_FALLBACK)
+    active_frames = min(int(target["frame_count"]), active_frames)
+    rgb_bytes = (
+        active_frames
+        * int(target["height"])
+        * int(target["width"])
+        * 3
+        * 4
+    )
+    return int(VAE_PHASE_MEMORY_RESERVE) + (
+        rgb_bytes * int(VAE_DECODE_WORKSPACE_MULTIPLIER)
+    )
 
 
 def _decode_video(adapter: Any, latent: Any, target: Mapping[str, Any]):

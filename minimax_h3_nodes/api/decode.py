@@ -64,13 +64,16 @@ class MiniMaxH3DecodeAV:
                 "VAE bundle 必须同时包含 video_vae 和 audio_vae"
             )
         _require_comfy()
-        # Decode components sequentially. _vae_device_session asks Comfy to
-        # free only the bytes needed for each adapter instead of flushing all
-        # managed models, so high-memory cards retain useful DiT/Qwen banks.
+        # Decode components sequentially. The VAE phase is a hard residency
+        # boundary: DiT/Qwen leases are cold-offloaded before video decode,
+        # and completed temporal chunks accumulate on CPU.
         load_device = model_management.get_torch_device()
         from ..runtime.telemetry import H3Telemetry
         tel = H3Telemetry(device=load_device)
-        with tel.stage("video_vae_decode"), _vae_device_session(video_vae, load_device):
+        video_reserve = _video_decode_reserve_bytes(video_vae, latent["target"])
+        with tel.stage("video_vae_decode"), _vae_device_session(
+            video_vae, load_device, reserve_bytes=video_reserve
+        ):
             frames = _decode_video(
                 video_vae, latent["video"], latent["target"]
             )

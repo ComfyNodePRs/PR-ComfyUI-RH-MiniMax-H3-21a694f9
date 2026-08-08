@@ -215,7 +215,24 @@ class VAEProcessor:
             tensor = tensor.unsqueeze(2) if tensor.ndim == 4 else tensor
             B, _, T, _, _ = tensor.shape
             tensor = rearrange(tensor, "b c t h w -> (b t) c h w")
-        tensor_rev = self.transform_rev(tensor).clamp(0, 1)
+        # torchvision Normalize is elementwise and safe to apply in-place.
+        # Avoid materialising a second full-duration RGB tensor during VAE
+        # decode; custom transforms retain the compatibility fallback.
+        mean = getattr(self.transform_rev, "mean", None)
+        std = getattr(self.transform_rev, "std", None)
+        if mean is not None and std is not None and tensor.ndim == 4:
+            if len(mean) != int(tensor.shape[1]) or len(std) != int(tensor.shape[1]):
+                raise ValueError(
+                    "reverse normalization channels do not match decoded tensor"
+                )
+            tensor_rev = tensor
+            for channel, (channel_mean, channel_std) in enumerate(zip(mean, std)):
+                tensor_rev[:, channel].sub_(float(channel_mean)).div_(
+                    float(channel_std)
+                )
+            tensor_rev.clamp_(0, 1)
+        else:
+            tensor_rev = self.transform_rev(tensor).clamp(0, 1)
         if B is not None:
             tensor_rev = rearrange(tensor_rev, "(b t) c h w -> b c t h w", b=B, t=T)
         return tensor_rev.contiguous()
