@@ -132,12 +132,11 @@ widget；下拉里已不存在的旧模型名会替换成当前默认值，并�
 - 安装 `requirements.txt` 中的 Python 依赖（`transformers>=4.57.0,<=5.8.1`）
 
 该模型规模很大。INT8 主要降低权重磁盘占用和搬运成本，并不会把 H3 变成小模型。
-BF16 DiT 的 layerwise offload 为 **auto**（对齐官方 `auto_dit_layerwise_offload`，
-优化基准为单卡 24GB）：当可用显存 ≥ 整模权重 + `DIT_INFERENCE_RESERVE` 时自动关闭、
-走整模驻留；放不下时非 block 模块常驻 GPU、transformer block 按层预取。开关见
-`h3_settings.py` 的 `ENABLE_DIT_LAYERWISE_OFFLOAD`（`False`=强制整模）/
-`DIT_LAYERWISE_PREFETCH`。INT8 仍可走 Comfy MixedPrecisionOps 的
-partial/streaming offload。两种路径都需要较大的主机内存和高速磁盘。
+运行时以 ComfyUI 原生生命周期为主：所有 checkpoint 分片走 Comfy mmap loader，DiT、
+Qwen 与双 VAE 均注册到运行时选择的 `CoreModelPatcher`；启用 DynamicVRAM/AIMDO 时，
+BF16/INT8 DiT 由 VBAR 和原生预取队列决定驻留与交换。插件自带 BF16 layerwise 和
+INT8 partial 只在原生动态 patcher 不可用时作为兼容降级。两种路径都需要较大的主机
+内存和高速磁盘。
 
 采样热路径优化默认启用（均可在 `h3_settings.py` 单独关闭以便回滚）：
 `OPT_SDPA_PRECOMPUTED_BOUNDS`（预计算 attention bounds，消除每层 CUDA→CPU 同步）、
@@ -167,7 +166,7 @@ ModelPatcher 受管权重但仍把小批量逐步投影合成一次大批量计�
   temporal decode 只在 GPU 保留当前 chunk，完成帧默认累计到 CPU，因此 15 秒输出不再
   按完整帧数线性占用显存。调试回退可设置
   `MINIMAX_H3_VAE_DECODER_STREAM_OUTPUT_DEVICE=keep`；
-- `OPT_COMFY_NATIVE_PREFETCH`：INT8/VBAR DiT 复用 Comfy 原生 block 预取队列，让下一层
+- `OPT_COMFY_NATIVE_PREFETCH`：BF16/INT8 VBAR DiT 复用 Comfy 原生 block 预取队列，让下一层
   权重传输与当前层计算重叠；
 - `FORCE_ABSOLUTE_MODEL_ROOTS`：`True` 时 loader COMBO 一律写绝对路径；默认 `False`，
   按 ComfyUI 目录型模型的约定显示相对搜索路径的短名（如 `MiniMax-H3`），解析时按

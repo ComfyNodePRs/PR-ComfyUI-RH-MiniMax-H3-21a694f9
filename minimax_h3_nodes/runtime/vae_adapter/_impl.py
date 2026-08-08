@@ -134,7 +134,9 @@ class H3VAEBundle:
         return self
 
     def offload(self) -> "H3VAEBundle":
-        return self.to("cpu")
+        self.video_vae.offload()
+        self.audio_vae.offload()
+        return self
 
 
 def _config_value(config: Mapping[str, Any], name: str, default: Any = None) -> Any:
@@ -602,12 +604,12 @@ def _normalize_checkpoint_keys(
 
 def _load_safetensors(path: Path) -> dict[str, torch.Tensor]:
     try:
-        from safetensors.torch import load_file
-    except ImportError as exc:
+        from ..comfy_native import load_torch_file
+        return load_torch_file(path)
+    except (ImportError, RuntimeError) as exc:
         raise H3VAEError(
             "Loading MiniMax H3 weights requires the safetensors package"
         ) from exc
-    return load_file(str(path), device="cpu")
 
 
 def _construct_and_load(
@@ -771,6 +773,8 @@ class MiniMaxH3VideoVAEAdapter:
         self.stats = stats
         self.component_dir = component_dir
         self.compute_dtype = compute_dtype
+        self._native_patcher = None
+        self._native_load_device: torch.device | None = None
 
     @property
     def device(self) -> torch.device:
@@ -796,14 +800,45 @@ class MiniMaxH3VideoVAEAdapter:
         device: str | torch.device,
         dtype: torch.dtype | str | None = None,
     ) -> "MiniMaxH3VideoVAEAdapter":
-        kwargs: dict[str, Any] = {"device": torch.device(device)}
+        target = torch.device(device)
+        kwargs: dict[str, Any] = {"device": target}
         if dtype is not None:
             kwargs["dtype"] = _resolve_dtype(dtype, default=torch.float32)
         with _VAE_CONDITION_ENCODE_LOCK:
-            self.model.to(**kwargs)
+            if target.type == "cpu" and self._native_patcher is not None:
+                import comfy.model_management as mm
+
+                mm.unload_model_and_clones(self._native_patcher)
+                if dtype is not None:
+                    self.model.to(dtype=kwargs["dtype"])
+                return self
+            if target.type in {"cuda", "xpu"} and dtype is None:
+                from ..comfy_native import make_model_patcher, module_nbytes
+                import comfy.model_management as mm
+
+                if self._native_patcher is None or self._native_load_device != target:
+                    if self._native_patcher is not None:
+                        mm.unload_model_and_clones(self._native_patcher)
+                    self._native_patcher = make_model_patcher(
+                        self.model,
+                        load_device=target,
+                        offload_device=torch.device("cpu"),
+                        size=module_nbytes(self.model),
+                    )
+                    self._native_load_device = target
+                if self._native_patcher is not None:
+                    mm.load_models_gpu([self._native_patcher])
+                else:
+                    self.model.to(**kwargs)
+            else:
+                self.model.to(**kwargs)
         return self
 
     def offload(self) -> "MiniMaxH3VideoVAEAdapter":
+        if self._native_patcher is not None:
+            import comfy.model_management as mm
+            mm.unload_model_and_clones(self._native_patcher)
+            return self
         return self.to("cpu")
 
     @torch.inference_mode()
@@ -1032,6 +1067,8 @@ class MiniMaxH3AudioVAEAdapter:
         self.stats = stats
         self.component_dir = component_dir
         self.compute_dtype = compute_dtype
+        self._native_patcher = None
+        self._native_load_device: torch.device | None = None
 
     @property
     def device(self) -> torch.device:
@@ -1053,14 +1090,45 @@ class MiniMaxH3AudioVAEAdapter:
         device: str | torch.device,
         dtype: torch.dtype | str | None = None,
     ) -> "MiniMaxH3AudioVAEAdapter":
-        kwargs: dict[str, Any] = {"device": torch.device(device)}
+        target = torch.device(device)
+        kwargs: dict[str, Any] = {"device": target}
         if dtype is not None:
             kwargs["dtype"] = _resolve_dtype(dtype, default=torch.float32)
         with _VAE_CONDITION_ENCODE_LOCK:
-            self.model.to(**kwargs)
+            if target.type == "cpu" and self._native_patcher is not None:
+                import comfy.model_management as mm
+
+                mm.unload_model_and_clones(self._native_patcher)
+                if dtype is not None:
+                    self.model.to(dtype=kwargs["dtype"])
+                return self
+            if target.type in {"cuda", "xpu"} and dtype is None:
+                from ..comfy_native import make_model_patcher, module_nbytes
+                import comfy.model_management as mm
+
+                if self._native_patcher is None or self._native_load_device != target:
+                    if self._native_patcher is not None:
+                        mm.unload_model_and_clones(self._native_patcher)
+                    self._native_patcher = make_model_patcher(
+                        self.model,
+                        load_device=target,
+                        offload_device=torch.device("cpu"),
+                        size=module_nbytes(self.model),
+                    )
+                    self._native_load_device = target
+                if self._native_patcher is not None:
+                    mm.load_models_gpu([self._native_patcher])
+                else:
+                    self.model.to(**kwargs)
+            else:
+                self.model.to(**kwargs)
         return self
 
     def offload(self) -> "MiniMaxH3AudioVAEAdapter":
+        if self._native_patcher is not None:
+            import comfy.model_management as mm
+            mm.unload_model_and_clones(self._native_patcher)
+            return self
         return self.to("cpu")
 
     @torch.inference_mode()

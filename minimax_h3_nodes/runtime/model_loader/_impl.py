@@ -963,6 +963,10 @@ class H3ModelHandle:
         return self._decide_residency() == "full"
 
     def _use_layerwise(self) -> bool:
+        from ..comfy_native import is_dynamic_patcher
+
+        if is_dynamic_patcher(self.model_patcher):
+            return False
         device = str(self.load_device)
         if not (
             ENABLE_DIT_LAYERWISE_OFFLOAD
@@ -1062,13 +1066,20 @@ class H3ModelHandle:
 
             if self.model_patcher is not None:
                 import comfy.model_management as mm
+                from ..comfy_native import is_dynamic_patcher
 
-                force_full = FORCE_FULL_LOAD_BF16 and not (
+                native_dynamic = is_dynamic_patcher(self.model_patcher)
+
+                force_full = (not native_dynamic) and FORCE_FULL_LOAD_BF16 and not (
                     self.quantized and ALLOW_PARTIAL_OFFLOAD_INT8
                 )
                 nonstreamable_bytes = (
                     _nonstreamable_tensor_bytes(self.model)
-                    if self.quantized and ALLOW_PARTIAL_OFFLOAD_INT8
+                    if (
+                        (not native_dynamic)
+                        and self.quantized
+                        and ALLOW_PARTIAL_OFFLOAD_INT8
+                    )
                     else 0
                 )
                 try:
@@ -1078,7 +1089,7 @@ class H3ModelHandle:
                             force_full_load=True,
                         )
                         self.residency_mode = "full"
-                    else:  # int8 partial：给采样激活及不可流式层留 reserve
+                    else:  # DynamicVRAM / int8 partial：由 Comfy 分配剩余显存
                         act = self._activation_reserve_bytes()
                         reserve = act + nonstreamable_bytes
                         try:
@@ -1096,13 +1107,15 @@ class H3ModelHandle:
                                 [self.model_patcher],
                                 memory_required=(2 * act + nonstreamable_bytes),
                             )
-                        self.residency_mode = "partial"
+                        self.residency_mode = (
+                            "comfy-dynamic" if native_dynamic else "partial"
+                        )
                 except TypeError:
                     mm.load_models_gpu([self.model_patcher])
                     if not self.residency_mode or self.residency_mode == "unknown":
                         self.residency_mode = "partial" if self.quantized else "full"
 
-                if self.quantized and ALLOW_PARTIAL_OFFLOAD_INT8:
+                if (not native_dynamic) and self.quantized and ALLOW_PARTIAL_OFFLOAD_INT8:
                     # ModelPatcher can stream comfy-cast Linears, but native
                     # FP32 projections, norms and RoPE buffers must be placed
                     # explicitly. Their bytes were reserved above so this move
@@ -1130,6 +1143,14 @@ class H3ModelHandle:
                 torch.device(self.load_device),
             )
             object.__setattr__(self.model, "_h3_residency_mode", self.residency_mode)
+            if self.model_patcher is not None:
+                from ..comfy_native import is_dynamic_patcher
+                if is_dynamic_patcher(self.model_patcher):
+                    # VBAR intentionally keeps some weights on host.  Comfy's
+                    # patcher owns their placement and the native block queue
+                    # prefetches them; a whole-model device assertion would
+                    # incorrectly reject that valid state.
+                    return self.model
             if self.quantized and ALLOW_PARTIAL_OFFLOAD_INT8:
                 return self.model
 
@@ -1229,11 +1250,9 @@ class H3ModelHandle:
 
 
 def _comfy_patcher(model, load_device, offload_device, size: int):
-    try:
-        from comfy.model_patcher import ModelPatcher
-    except ImportError:
-        return None
-    return ModelPatcher(
+    from ..comfy_native import make_model_patcher
+
+    return make_model_patcher(
         model,
         load_device=load_device,
         offload_device=offload_device,
@@ -1349,7 +1368,16 @@ def load_h3_model(
             f"{component / 'quant_meta.json'} declares INT8/convrot, but the "
             "checkpoint contains no quantized tensor markers"
         )
-    operations = _require_int8_ops(model_dtype) if quantized else None
+    if quantized:
+        operations = _require_int8_ops(model_dtype)
+    else:
+        # Build the large BF16 projections with Comfy ops as native models do.
+        # CoreModelPatcherDynamic can then attach VBARs and the DiT block loop
+        # can use Comfy's asynchronous prefetch queue. Plain PyTorch remains a
+        # supported fallback outside ComfyUI.
+        from ..comfy_native import native_operations
+
+        operations = native_operations()
 
     model = MiniMaxH3DiTModel.from_config(
         config,
@@ -1389,9 +1417,12 @@ def load_h3_model(
     )
     loaded_quantized = 0
 
+    from ..comfy_native import load_torch_file
+
     for shard in shards:
-        with safe_open(str(shard), framework="pt", device="cpu") as reader:
-            for checkpoint_key in reader.keys():
+        shard_state = load_torch_file(shard)
+        try:
+            for checkpoint_key, checkpoint_tensor in shard_state.items():
                 local = None
                 matched = None
                 for cand in _strip_outer(checkpoint_key):
@@ -1411,7 +1442,7 @@ def load_h3_model(
                     raise H3ComponentError(
                         f"Duplicate checkpoint tensor {local!r} in {shard}"
                     )
-                tensor = reader.get_tensor(checkpoint_key)
+                tensor = checkpoint_tensor
                 tensor = prepare_checkpoint_tensor(
                     local,
                     tensor,
@@ -1441,6 +1472,8 @@ def load_h3_model(
                 tensor = tensor.to(device=target_offload)
                 _assign_tensor(model, local, tensor)
                 loaded.add(local)
+        finally:
+            del shard_state
 
     for pref, bag in list(pending.items()):
         loaded_quantized += int(

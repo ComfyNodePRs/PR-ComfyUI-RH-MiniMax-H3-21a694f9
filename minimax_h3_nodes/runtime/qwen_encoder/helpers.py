@@ -325,7 +325,7 @@ def _make_quantized_linear_patcher(
     """Create a no-copy ModelPatcher view over the Qwen language Linears."""
 
     import torch
-    from comfy.model_patcher import ModelPatcher
+    from ..comfy_native import make_model_patcher
 
     class _H3TextLinearBank(torch.nn.Module):
         def __init__(self, modules: list[Any]) -> None:
@@ -343,7 +343,7 @@ def _make_quantized_linear_patcher(
 
     bank = _H3TextLinearBank(linears)
     storage_bytes = _physical_module_bytes(bank)
-    patcher = ModelPatcher(
+    patcher = make_model_patcher(
         bank,
         load_device=load_device,
         offload_device=offload_device,

@@ -49,9 +49,9 @@ TEXT_ENCODER_QUANT_LINEAR = (  # 仅量化 language_model.layers.<N>.{self_attn.
     r"(?:self_attn\.(?:q|k|v|o)_proj|mlp\.(?:gate|up|down)_proj)$"
 )
 TEXT_ENCODER_DROP_KEY = r"(?:^lm_head\.|language_model\.layers\.(?:[5-9]\d|\d{3,})\.)"  # 丢弃 lm_head 与 layer>=50
-FORCE_FULL_LOAD_BF16 = True  # layerwise 关闭时 BF16 仍整模上卡
+FORCE_FULL_LOAD_BF16 = True  # 仅旧版 Comfy fallback；DynamicVRAM 下由 CoreModelPatcher 决定
 ALLOW_PARTIAL_OFFLOAD_INT8 = True  # MixedPrecisionOps 可部分 offload
-ENABLE_DIT_LAYERWISE_OFFLOAD = True  # BF16：True=auto（整模+reserve 放得下则关）；False=强制整模
+ENABLE_DIT_LAYERWISE_OFFLOAD = True  # 仅无 DynamicVRAM 时的 BF16 fallback layerwise
 DIT_LAYERWISE_PREFETCH = 1  # 预取 block 数（与官方 prefetch_size 默认一致）
 DIT_LAYERWISE_PIN_MEMORY = True  # block 权重 pin 到主机内存，便于非阻塞 H2D
 TE_GPU_HEADROOM = 3 << 30  # TE 上卡前额外预留的 encode 工作区显存（字节）
@@ -73,7 +73,7 @@ OPT_ADALN_CACHE_DEVICE = "auto"  # auto|ram|vram；auto：总显存>40GB 放 VRA
 OPT_INT8_FUSED_SWIGLU = True  # INT8 MLP：swiglu 折进激活量化 kernel（需新版 comfy.ops）
 OPT_FUSED_QK_ROPE = True  # 注意力：融合 per-head RMSNorm + split-half RoPE（需 comfy-kitchen）
 OPT_FUSED_QK_ROPE_CUDA_ONLY = True  # comfy-kitchen 只有 CUDA 实现，非 CUDA 一律回退
-OPT_COMFY_NATIVE_PREFETCH = True  # INT8/VBAR：复用 Comfy 原生 block 预取队列
+OPT_COMFY_NATIVE_PREFETCH = True  # BF16/INT8 VBAR：复用 Comfy 原生 block 预取队列
 OPT_PREBUILT_TIMESTEPS = True  # 预生成连续 sigma/timestep 张量
 OPT_DYNAMIC_ACTIVATION_RESERVE = True  # 按画布估算激活预留
 DIT_DEBUG_STRUCTURE_CHECKS = False  # True 时 forward 每步恢复 .item() 校验

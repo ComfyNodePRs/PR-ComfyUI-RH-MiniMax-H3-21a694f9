@@ -44,6 +44,8 @@ class MiniMaxH3TextEncoder:
         self._inference_active = False
         self._linear_bank = None
         self._linear_patcher = None
+        self._full_bank = None
+        self._full_patcher = None
         self._streaming_linears: tuple[Any, ...] = ()
         self._linear_storage_bytes = 0
         self._static_storage_bytes = 0
@@ -305,6 +307,39 @@ class MiniMaxH3TextEncoder:
         )
         return patcher
 
+    def _ensure_full_patcher(self):
+        """Register the non-visual BF16 language backbone with ComfyUI."""
+
+        existing = getattr(self, "_full_patcher", None)
+        if existing is not None:
+            return existing
+        from ..comfy_native import model_patcher_available
+
+        if not model_patcher_available():
+            return None
+        import torch
+        from ..comfy_native import make_model_patcher, module_nbytes
+
+        class _H3TextBackboneBank(torch.nn.Module):
+            def __init__(self, modules: Sequence[Any]) -> None:
+                super().__init__()
+                self.modules_bank = torch.nn.ModuleList(modules)
+
+            def get_dtype(self):
+                for parameter in self.parameters():
+                    return parameter.dtype
+                return None
+
+        self._full_bank = _H3TextBackboneBank(self._movable())
+        size = module_nbytes(self._full_bank)
+        self._full_patcher = make_model_patcher(
+            self._full_bank,
+            load_device=self.load_device,
+            offload_device=self.offload_device,
+            size=size,
+        )
+        return self._full_patcher
+
     def _move_static_tensors(self, device: Any) -> None:
         excluded = {id(module) for module in self._streaming_linears}
         _move_direct_tensors(self._movable(), excluded, device)
@@ -332,6 +367,18 @@ class MiniMaxH3TextEncoder:
                 or bool(getattr(patcher, "pinned", ()))
             ):
                 patcher.detach()
+
+    def _unload_full_patcher(self) -> None:
+        patcher = getattr(self, "_full_patcher", None)
+        if patcher is None:
+            return
+        import comfy.model_management as mm
+
+        unload = getattr(mm, "unload_model_and_clones", None)
+        if callable(unload):
+            unload(patcher)
+        else:
+            patcher.detach()
 
     def _rollback_failed_quantized_load(self) -> bool:
         """Best-effort, repeatable rollback for a partial INT8 acquisition."""
@@ -370,6 +417,14 @@ class MiniMaxH3TextEncoder:
         """Best-effort rollback after a BF16/FP16 module move fails."""
 
         clean = True
+        if getattr(self, "_full_patcher", None) is not None:
+            try:
+                self._unload_full_patcher()
+            except BaseException:
+                clean = False
+                LOGGER.exception(
+                    "Failed to detach Qwen BF16 patcher during load rollback"
+                )
         for module in modules:
             try:
                 module.to(self.offload_device)
@@ -478,8 +533,16 @@ class MiniMaxH3TextEncoder:
                            need / 2**30, TE_GPU_HEADROOM / 2**30, free / 2**30)
             return self
         try:
-            for m in mods:
-                m.to(self.load_device)
+            patcher = self._ensure_full_patcher()
+            if patcher is not None:
+                import comfy.model_management as mm
+                mm.load_models_gpu(
+                    [patcher],
+                    memory_required=TE_GPU_HEADROOM + extra_headroom,
+                )
+            else:
+                for m in mods:
+                    m.to(self.load_device)
         except BaseException as exc:
             rollback_clean = self._rollback_failed_full_load(mods)
             if isinstance(exc, torch.OutOfMemoryError) and rollback_clean:
@@ -544,6 +607,11 @@ class MiniMaxH3TextEncoder:
                 cleanup(
                     lambda: self._move_static_tensors(self.offload_device),
                     "Additional Qwen static-tensor offload failure",
+                )
+            elif getattr(self, "_full_patcher", None) is not None:
+                cleanup(
+                    self._unload_full_patcher,
+                    "Additional Qwen full-patcher offload failure",
                 )
             else:
                 try:

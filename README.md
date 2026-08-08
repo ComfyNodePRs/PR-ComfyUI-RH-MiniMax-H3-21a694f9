@@ -142,15 +142,13 @@ and replaces model names that are no longer selectable with the current default
   (`transformers>=4.57.0,<=5.8.1`)
 
 The runtime is large. INT8 reduces checkpoint storage and transfer cost, but
-does not make MiniMax-H3 a small model. BF16 DiT layerwise offload is **auto**
-(official `auto_dit_layerwise_offload`, baseline single-GPU 24GB): when free
-VRAM ≥ full weights + `DIT_INFERENCE_RESERVE`, layerwise turns off and the DiT
-fully resides; otherwise non-block modules stay on GPU and transformer blocks
-are prefetched one layer at a time (`ENABLE_DIT_LAYERWISE_OFFLOAD` — `False`
-forces full load — / `DIT_LAYERWISE_PREFETCH` in
-`minimax_h3_nodes/runtime/h3_settings.py`). INT8 can still use Comfy
-MixedPrecisionOps partial/streaming offload. Both paths need substantial host
-RAM and fast storage.
+does not make MiniMax-H3 a small model. ComfyUI owns the primary lifecycle:
+checkpoint shards use its mmap loader, and DiT, Qwen, and both VAEs register
+with the runtime-selected `CoreModelPatcher`. With DynamicVRAM/AIMDO enabled,
+VBAR and the native prefetch queue control BF16/INT8 DiT residency and transfer.
+The plugin's BF16 layerwise and INT8 partial paths are compatibility fallbacks
+only when a native dynamic patcher is unavailable. Both paths need substantial
+host RAM and fast storage.
 
 Sampler hot-path opts are on by default (toggle independently in
 `h3_settings.py` for rollback): `OPT_SDPA_PRECOMPUTED_BOUNDS` (precomputed
@@ -184,7 +182,7 @@ Lifecycle/cache flags (all in `h3_settings.py`):
   and accumulates completed frames on CPU, so a 15-second output no longer
   consumes CUDA memory linearly with its full frame count. Set
   `MINIMAX_H3_VAE_DECODER_STREAM_OUTPUT_DEVICE=keep` only as a debug rollback;
-- `OPT_COMFY_NATIVE_PREFETCH`: INT8/VBAR DiT uses Comfy's native block prefetch
+- `OPT_COMFY_NATIVE_PREFETCH`: BF16/INT8 VBAR DiT uses Comfy's native block prefetch
   queue to overlap the next weight transfer with current-block compute;
 - `FORCE_ABSOLUTE_MODEL_ROOTS`: `True` forces absolute roots in the COMBO;
   the default `False` follows ComfyUI's directory-model convention and lists names

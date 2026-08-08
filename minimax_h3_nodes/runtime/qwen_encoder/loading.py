@@ -410,9 +410,12 @@ def _stream_load_quantized_backbone(
         "comfy_quant" in leaves for leaves in needed.values()
     )
     loaded_quantized = 0
+    from ..comfy_native import load_torch_file
+
     for shard in shards:
-        with safe_open(str(shard), framework="pt", device="cpu") as reader:
-            for ck in reader.keys():
+        shard_state = load_torch_file(shard)
+        try:
+            for ck, checkpoint_tensor in shard_state.items():
                 if indexed_weight_map is not None:
                     declared_shard = indexed_weight_map.get(ck)
                     if declared_shard is None:
@@ -444,7 +447,7 @@ def _stream_load_quantized_backbone(
                     if not _intentional_qwen_cut_key(local):
                         unexpected.append(ck)
                     continue
-                tensor = reader.get_tensor(ck)
+                tensor = checkpoint_tensor
                 if matched:
                     lp, leaf = matched
                     if local in loaded or leaf in pending.get(lp, {}):
@@ -474,6 +477,8 @@ def _stream_load_quantized_backbone(
                     tensor = tensor.to(dtype=target.dtype)
                 _assign_param(model, local, tensor.to(device=offload_device))
                 loaded.add(local)
+        finally:
+            del shard_state
 
     if indexed_weight_map is not None:
         absent_from_shards = sorted(set(indexed_weight_map) - seen_checkpoint_keys)
