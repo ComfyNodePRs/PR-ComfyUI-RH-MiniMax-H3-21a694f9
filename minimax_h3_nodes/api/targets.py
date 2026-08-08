@@ -28,7 +28,6 @@ class MiniMaxH3T2VATarget:
                     {
                         "default": 0,
                         "min": 0,
-                        "max": 4096,
                         "step": 32,
                         "tooltip": "显式输出宽度；0 表示按 aspect_ratio 自动计算。需与 height 同时填写并按 32 对齐。",
                     },
@@ -38,7 +37,6 @@ class MiniMaxH3T2VATarget:
                     {
                         "default": 0,
                         "min": 0,
-                        "max": 4096,
                         "step": 32,
                         "tooltip": "显式输出高度；0 表示按 aspect_ratio 自动计算。需与 width 同时填写并按 32 对齐。",
                     },
@@ -126,8 +124,8 @@ class MiniMaxH3FL2VATarget:
                 ),
             },
             "optional": {
-                "width": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 32}),
-                "height": ("INT", {"default": 0, "min": 0, "max": 4096, "step": 32}),
+                "width": ("INT", {"default": 0, "min": 0, "step": 32}),
+                "height": ("INT", {"default": 0, "min": 0, "step": 32}),
             },
         }
 
@@ -182,7 +180,6 @@ class MiniMaxH3Ref2VATarget:
                     {
                         "default": 0,
                         "min": 0,
-                        "max": 4096,
                         "step": 32,
                         "tooltip": "与 height 同时设为 0 时按 aspect_ratio；否则使用手动输出宽度。",
                     },
@@ -192,7 +189,6 @@ class MiniMaxH3Ref2VATarget:
                     {
                         "default": 0,
                         "min": 0,
-                        "max": 4096,
                         "step": 32,
                         "tooltip": "与 width 同时设为 0 时按 aspect_ratio；否则使用手动输出高度。",
                     },
@@ -231,5 +227,4 @@ class MiniMaxH3Ref2VATarget:
             H3_TASK_REF2VA, clean_references
         )
         return (clean, _target_shape_info(clean))
-
 

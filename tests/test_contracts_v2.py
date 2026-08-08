@@ -482,7 +482,7 @@ class TargetForgeryV2Tests(unittest.TestCase):
             validate_target_v2(forged)
         validate_target_v2(target)
 
-    def test_resolved_geometry_must_match_declared_ratio_and_pixel_cap(self):
+    def test_resolved_geometry_must_match_declared_ratio(self):
         target = resolve_t2va_target_v2(
             aspect_ratio="16:9",
             duration_seconds=5.0,
@@ -507,8 +507,8 @@ class TargetForgeryV2Tests(unittest.TestCase):
             video_latent_h=256,
             video_latent_w=256,
         )
-        with self.assertRaisesRegex(H3ContractError, "最多允许"):
-            validate_target_v2(explicit)
+        validated = validate_target_v2(explicit)
+        self.assertEqual((validated["width"], validated["height"]), (4096, 4096))
 
     def test_deferred_fields_require_pre_media_stage(self):
         deferred = resolve_fl2va_target_v2(

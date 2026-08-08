@@ -201,9 +201,9 @@ if io is not None:
                 "duration_seconds", default=5.0, min=0.0, max=15.0, step=0.1,
                 tooltip="0 = 自动（配音模式取源视频最大档位；参考模式从唯一音频推导）",
             ),
-            io.Int.Input("width", default=0, min=0, max=4096, step=32, optional=True,
+            io.Int.Input("width", default=0, min=0, step=32, optional=True,
                          tooltip="0 = 按 aspect_ratio 自动解析；显式填写需 32 对齐"),
-            io.Int.Input("height", default=0, min=0, max=4096, step=32, optional=True,
+            io.Int.Input("height", default=0, min=0, step=32, optional=True,
                          tooltip="0 = 按 aspect_ratio 自动解析；显式填写需 32 对齐"),
             io.Int.Input(
                 "seed", default=42, min=0, max=(1 << 63) - 1,

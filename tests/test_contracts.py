@@ -52,6 +52,18 @@ class ContractTests(unittest.TestCase):
         self.assertEqual(target["video_latent_h"], 30)
         self.assertEqual(target["video_latent_w"], 52)
 
+    def test_explicit_geometry_has_no_pixel_area_ceiling(self):
+        for edge in (1024, 4096):
+            with self.subTest(edge=edge):
+                target = resolve_t2va_target(
+                    aspect_ratio="1:1",
+                    duration_seconds=5.0,
+                    width=edge,
+                    height=edge,
+                )
+                self.assertEqual((target["width"], target["height"]), (edge, edge))
+                self.assertNotIn("max_pixels", target)
+
     def test_explicit_geometry_requires_a_complete_aligned_pair(self):
         with self.assertRaisesRegex(H3ContractError, "必须同时填写"):
             resolve_t2va_target(

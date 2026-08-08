@@ -366,7 +366,11 @@ def resolve_spatial_shape(
 
 
 def resolve_explicit_spatial_shape(width: int, height: int) -> dict[str, Any]:
-    """Validate and preserve an explicitly requested H3 canvas."""
+    """Validate and preserve an explicitly requested H3 canvas.
+
+    Explicit canvases deliberately have no pixel-area ceiling.  The caller is
+    responsible for choosing a size that fits the available accelerator.
+    """
 
     resolved_width = _positive_int(width, "width")
     resolved_height = _positive_int(height, "height")
@@ -384,19 +388,12 @@ def resolve_explicit_spatial_shape(width: int, height: int) -> dict[str, Any]:
             "MiniMax-H3 宽高比必须在 1:4 到 4:1 之间，"
             f"实际为 {resolved_width}:{resolved_height}"
         )
-    pixels = resolved_width * resolved_height
-    if pixels > H3_MAX_PIXELS:
-        raise H3ContractError(
-            f"显式分辨率最多允许 {H3_MAX_PIXELS} 像素，"
-            f"实际为 {resolved_width}x{resolved_height}={pixels}"
-        )
     return {
         "geometry": "explicit_v1",
         "shape_policy_version": "explicit_v1",
         "base_short_edge": H3_SHORT_EDGE,
         "effective_short_edge": min(resolved_width, resolved_height),
         "size_mode": "explicit",
-        "max_pixels": H3_MAX_PIXELS,
         "multiple": H3_CANVAS_MULTIPLE,
         "rounding": "none",
         "width": resolved_width,
@@ -1187,10 +1184,6 @@ def validate_target_v2(
             )
             if (width, height) != (requested_width, requested_height):
                 raise H3ContractError("显式 target 尺寸与 requested_width/height 不一致")
-            if width * height > H3_MAX_PIXELS:
-                raise H3ContractError(
-                    f"显式 target 最多允许 {H3_MAX_PIXELS} 像素"
-                )
         else:
             if task == H3_TASK_FL2VA and aspect_ratio == "auto":
                 source_width = _positive_int(
