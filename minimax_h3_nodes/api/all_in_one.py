@@ -23,6 +23,10 @@ suite can cover mode inference and the validation rules.
 
 from __future__ import annotations
 
+import hashlib
+import itertools
+import threading
+import weakref
 from collections.abc import Mapping
 from typing import Any
 
@@ -58,6 +62,10 @@ _FRAME_TIER_MIN = 107
 MODE_T2VA = "t2va"
 MODE_FL2VA = "fl2va"
 MODE_V2A = "v2a"
+
+_MEDIA_TOKEN_LOCK = threading.RLock()
+_MEDIA_TOKENS: weakref.WeakKeyDictionary[Any, int] = weakref.WeakKeyDictionary()
+_MEDIA_TOKEN_COUNTER = itertools.count(1)
 
 
 def derive_video_gen_mode(
@@ -129,6 +137,75 @@ def _connected(values: Mapping[str, Any] | None) -> list[Any]:
     if not isinstance(values, Mapping):
         return []
     return [value for value in values.values() if value is not None]
+
+
+def _runtime_fingerprint(value: Any) -> str:
+    """Cheap process-local identity for static-stage cache admission.
+
+    Upstream Comfy cache hits reuse the same tensor/media objects. Tensor
+    storage identity plus its mutation version therefore avoids hashing entire
+    videos while still invalidating an in-place edit.
+    """
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return repr(value)
+    if isinstance(value, Mapping):
+        for key in (
+            "component_fingerprint", "text_encoder_fingerprint",
+            "vae_fingerprint", "release_fingerprint", "target_fingerprint",
+        ):
+            if value.get(key):
+                return f"{key}:{value[key]}"
+        return "{" + ",".join(
+            f"{key}:{_runtime_fingerprint(value[key])}"
+            for key in sorted(value, key=str)
+        ) + "}"
+    if isinstance(value, (tuple, list)):
+        return "[" + ",".join(_runtime_fingerprint(item) for item in value) + "]"
+    if hasattr(value, "shape") and hasattr(value, "data_ptr"):
+        try:
+            tensor = value.detach().to(device="cpu").contiguous()
+            raw = tensor.view(-1).view(dtype=getattr(__import__("torch"), "uint8"))
+            digest = hashlib.sha256(raw.numpy().tobytes()).hexdigest()
+            return "tensor:%s:%s:%s" % (
+                tuple(int(x) for x in value.shape),
+                value.dtype,
+                digest,
+            )
+        except Exception:
+            pass
+    trim = getattr(value, "get_active_trim_window", None)
+    try:
+        trim_value = trim() if callable(trim) else None
+    except Exception:
+        trim_value = None
+    try:
+        with _MEDIA_TOKEN_LOCK:
+            token = _MEDIA_TOKENS.get(value)
+            if token is None:
+                token = next(_MEDIA_TOKEN_COUNTER)
+                _MEDIA_TOKENS[value] = token
+    except (TypeError, ValueError):
+        token = id(value)
+    return f"object:{type(value).__module__}.{type(value).__qualname__}:{token}:{trim_value}"
+
+
+def _static_conditioning_key(
+    *, mode: str, prompt: str, model_root: str, dtype: str,
+    target: Any, media: Any, text_encoder: Any, vae: Any,
+) -> str:
+    from ..runtime.encode_cache import workflow_cache_key
+
+    return workflow_cache_key(
+        "all-in-one-conditioning",
+        mode,
+        prompt.strip(),
+        model_root,
+        dtype,
+        _runtime_fingerprint(target),
+        _runtime_fingerprint(media),
+        _runtime_fingerprint(text_encoder),
+        _runtime_fingerprint(vae),
+    )
 
 
 try:  # ComfyUI runtime only; the local test environment has neither comfy nor torch
@@ -330,6 +407,7 @@ if io is not None:
         *, h3_model, conditioning, av_latent, vae_bundle, seed, sigma_points,
         video_shift, audio_shift, accel, sampler_mode,
         allow_accel_with_res_multistep, denoise_video, sampler_config,
+        entry_telemetry=None, static_cache_hit=False,
     ):
         knobs = _accel_values(accel)
         sampled = MiniMaxH3DualSigmaSampler().sample(
@@ -350,8 +428,28 @@ if io is not None:
             allow_accel_with_res_multistep=bool(allow_accel_with_res_multistep),
             sampler_config=sampler_config,
         )[0]
+        if entry_telemetry is not None:
+            sample_tel = sampled.get("telemetry")
+            if not isinstance(sample_tel, dict):
+                sample_tel = {}
+            sample_tel["entry_stages_s"] = dict(entry_telemetry.stages)
+            sample_tel["static_conditioning_cache_hit"] = bool(static_cache_hit)
+            try:
+                from ..runtime.component_cache import get_component_cache
+                from ..runtime.encode_cache import get_encode_cache
+
+                sample_tel["component_cache"] = get_component_cache().stats()
+                sample_tel["encode_cache"] = get_encode_cache().stats()
+            except Exception:
+                pass
+            sampled["telemetry"] = sample_tel
         frames, audio = MiniMaxH3DecodeAV().decode(vae_bundle, sampled)
         return frames, audio, sampled
+
+    def _cached_component(kind: str, key: str, loader):
+        from ..runtime.component_cache import get_component_cache
+
+        return get_component_cache().get_or_load(kind, key, loader)[0]
 
     class MiniMaxH3VideoGen(io.ComfyNode):
         """Keyframe entrance: t2va / fl2va / v2a by wiring."""
@@ -404,69 +502,122 @@ if io is not None:
             sampler_config=None, h3_model=None,
             h3_text_encoder=None, h3_vae_bundle=None,
         ):
-            mode = derive_video_gen_mode(
-                first_frame=first_frame, last_frame=last_frame,
-                source_video=source_video,
-            )
-            dtype = "auto" if dtype is None else str(dtype)
+            from ..runtime.encode_cache import get_encode_cache
+            from ..runtime.telemetry import H3Telemetry
 
-            if mode == MODE_FL2VA:
-                # v2 家族（fl2va 分区），复刻 fl2va_* 示例工作流的链路
-                # 分区由所选权重名推导，不再有 partition 旋钮
-                model = h3_model or MiniMaxH3ModelLoader().load(
-                    model_root, dtype)[0]
-                # 分区随节点任务定，不能让 loader 自己回退：回退顺序 FL2VA 在前，
-                # 盖进 wrapper 的 partition 会与 task 对不上（validate_task_partition）
-                te = h3_text_encoder or MiniMaxH3TextEncoderLoader().load(
-                    model_root, dtype, partition="FL2VA")[0]
-                vae = h3_vae_bundle or MiniMaxH3VAELoader().load(
-                    model_root, partition="FL2VA")[0]
-                if first_frame is not None:
-                    keyframes = MiniMaxH3FL2VAFirstFrameCondition().build(
-                        first_frame, last_frame)[0]
+            tel = H3Telemetry(enabled=True)
+            dtype = "auto" if dtype is None else str(dtype)
+            frames_in = None
+            keyframes = None
+            with tel.stage("entry_target_prepare"):
+                mode = derive_video_gen_mode(
+                    first_frame=first_frame, last_frame=last_frame,
+                    source_video=source_video,
+                )
+                if mode == MODE_FL2VA:
+                    if first_frame is not None:
+                        keyframes = MiniMaxH3FL2VAFirstFrameCondition().build(
+                            first_frame, last_frame)[0]
+                    else:
+                        keyframes = MiniMaxH3FL2VALastFrameCondition().build(
+                            last_frame)[0]
+                    if float(duration_seconds) == 0.0:
+                        raise ValueError("首尾帧模式必须显式填 duration_seconds")
+                    target = MiniMaxH3FL2VATarget().build(
+                        keyframes, str(aspect_ratio), float(duration_seconds),
+                        int(width), int(height))[0]
+                    static_media = (first_frame, last_frame)
                 else:
-                    keyframes = MiniMaxH3FL2VALastFrameCondition().build(
-                        last_frame)[0]
-                if float(duration_seconds) == 0.0:
-                    raise ValueError("首尾帧模式必须显式填 duration_seconds")
-                target = MiniMaxH3FL2VATarget().build(
-                    keyframes, str(aspect_ratio), float(duration_seconds),
-                    int(width), int(height))[0]
-                conditioning = MiniMaxH3FL2VAEncode().encode(
-                    te, vae, target, keyframes, prompt)[0]
-                av_latent = MiniMaxH3EmptyAVLatent().generate(target)[0]
-                denoise_video = True
-            else:
-                # T2VA/V2A 保留 v1 数据链路，但端口同时兼容 Direct(v1)
-                # 与合并 Loader(v2) 的 wrapper。
-                model = h3_model or MiniMaxH3DirectModelLoader().load(
-                    model_root, dtype)[0]
+                    if str(aspect_ratio) == "auto":
+                        raise ValueError("纯文本/配音模式没有素材可参照，aspect_ratio 不能为 auto")
+                    duration = float(duration_seconds)
+                    if mode == MODE_V2A:
+                        components = source_video.get_components()
+                        frames_in = components.images
+                        if duration == 0.0:
+                            duration = auto_v2a_duration_seconds(
+                                int(frames_in.shape[0]))
+                    elif duration == 0.0:
+                        raise ValueError("文生视频模式必须显式填 duration_seconds")
+                    target = MiniMaxH3T2VATarget().build(
+                        str(aspect_ratio), duration, int(width), int(height))[0]
+                    # T2VA conditioning depends only on prompt/target. V2A's
+                    # source frames belong to the seed-sensitive latent phase.
+                    static_media = None
+
+            static_key = _static_conditioning_key(
+                mode=mode, prompt=prompt, model_root=str(model_root), dtype=dtype,
+                target=target, media=static_media,
+                text_encoder=h3_text_encoder, vae=h3_vae_bundle,
+            )
+            cached_conditioning = get_encode_cache().get(static_key)
+            static_cache_hit = isinstance(cached_conditioning, Mapping)
+
+            with tel.stage("entry_model_loader"):
+                if h3_model is not None:
+                    model = h3_model
+                elif mode == MODE_FL2VA:
+                    model = _cached_component(
+                        "dit", f"merged|fl2va|{model_root}|{dtype}",
+                        lambda: MiniMaxH3ModelLoader().load(model_root, dtype)[0],
+                    )
+                else:
+                    model = _cached_component(
+                        "dit", f"direct|fl2va|{model_root}|{dtype}",
+                        lambda: MiniMaxH3DirectModelLoader().load(model_root, dtype)[0],
+                    )
+
+            if mode != MODE_FL2VA:
                 model = _require_wrapper_schema(
                     model,
                     (H3_MODEL_SCHEMA, H3_MODEL_SCHEMA_V2),
                     "h3_model",
                 )
-                # T2VA/V2A share the FL2VA DiT partition.  A merged V2 loader
-                # is valid here, but a Ref2VA DiT must still fail immediately.
                 validate_task_partition(H3_TASK_T2VA, model.get("partition"))
-                te = h3_text_encoder or MiniMaxH3DirectTextEncoderLoader().load(
-                    model_root, dtype)[0]
-                vae = h3_vae_bundle or MiniMaxH3DirectVAELoader().load(model_root)[0]
-                if str(aspect_ratio) == "auto":
-                    raise ValueError("纯文本/配音模式没有素材可参照，aspect_ratio 不能为 auto")
-                duration = float(duration_seconds)
-                frames_in = None
-                if mode == MODE_V2A:
-                    components = source_video.get_components()
-                    frames_in = components.images
-                    if duration == 0.0:
-                        duration = auto_v2a_duration_seconds(
-                            int(frames_in.shape[0]))
-                elif duration == 0.0:
-                    raise ValueError("文生视频模式必须显式填 duration_seconds")
-                target = MiniMaxH3T2VATarget().build(
-                    str(aspect_ratio), duration, int(width), int(height))[0]
-                conditioning = MiniMaxH3T2VATextEncode().encode(te, prompt)[0]
+
+            with tel.stage("entry_vae_loader"):
+                if h3_vae_bundle is not None:
+                    vae = h3_vae_bundle
+                elif mode == MODE_FL2VA:
+                    vae = _cached_component(
+                        "vae", f"merged|fl2va|{model_root}",
+                        lambda: MiniMaxH3VAELoader().load(
+                            model_root, partition="FL2VA")[0],
+                    )
+                else:
+                    vae = _cached_component(
+                        "vae", f"direct|fl2va|{model_root}",
+                        lambda: MiniMaxH3DirectVAELoader().load(model_root)[0],
+                    )
+
+            if static_cache_hit:
+                conditioning = dict(cached_conditioning)
+            else:
+                with tel.stage("entry_text_encoder_loader"):
+                    if h3_text_encoder is not None:
+                        te = h3_text_encoder
+                    elif mode == MODE_FL2VA:
+                        te = _cached_component(
+                            "text_encoder", f"merged|fl2va|{model_root}|{dtype}",
+                            lambda: MiniMaxH3TextEncoderLoader().load(
+                                model_root, dtype, partition="FL2VA")[0],
+                        )
+                    else:
+                        te = _cached_component(
+                            "text_encoder", f"direct|fl2va|{model_root}|{dtype}",
+                            lambda: MiniMaxH3DirectTextEncoderLoader().load(
+                                model_root, dtype)[0],
+                        )
+                with tel.stage("entry_conditioning_encode"):
+                    if mode == MODE_FL2VA:
+                        conditioning = MiniMaxH3FL2VAEncode().encode(
+                            te, vae, target, keyframes, prompt)[0]
+                    else:
+                        conditioning = MiniMaxH3T2VATextEncode().encode(
+                            te, prompt)[0]
+                get_encode_cache().put(static_key, conditioning)
+
+            with tel.stage("entry_latent_prepare"):
                 av_latent = MiniMaxH3EmptyAVLatent().generate(target)[0]
                 denoise_video = True
                 if mode == MODE_V2A:
@@ -489,6 +640,7 @@ if io is not None:
                 sampler_mode=sampler_mode,
                 allow_accel_with_res_multistep=allow_accel_with_res_multistep,
                 denoise_video=denoise_video, sampler_config=sampler_config,
+                entry_telemetry=tel, static_cache_hit=static_cache_hit,
             )
             return io.NodeOutput(frames, audio, sampled)
 
@@ -555,42 +707,72 @@ if io is not None:
             sampler_config=None, h3_model=None,
             h3_text_encoder=None, h3_vae_bundle=None,
         ):
-            image_list = _connected(images)
-            video_list = _connected(videos)
-            audio_list = _connected(audios)
-            validate_reference_counts(
-                image_count=len(image_list), video_count=len(video_list),
-                audio_count=len(audio_list),
-                duration_seconds=float(duration_seconds),
-            )
+            from ..runtime.encode_cache import get_encode_cache
+            from ..runtime.telemetry import H3Telemetry
+
+            tel = H3Telemetry(enabled=True)
             dtype = "auto" if dtype is None else str(dtype)
+            with tel.stage("entry_target_prepare"):
+                image_list = _connected(images)
+                video_list = _connected(videos)
+                audio_list = _connected(audios)
+                validate_reference_counts(
+                    image_count=len(image_list), video_count=len(video_list),
+                    audio_count=len(audio_list),
+                    duration_seconds=float(duration_seconds),
+                )
+                references = None
+                for image in image_list:
+                    references = MiniMaxH3Ref2VAImageReference().append(
+                        image, references)[0]
+                for video in video_list:
+                    references = MiniMaxH3Ref2VAVideoReference().append(
+                        video, "video", references)[0]
+                for audio in audio_list:
+                    references = MiniMaxH3Ref2VAAudioReference().append(
+                        audio, references)[0]
+                target = MiniMaxH3Ref2VATarget().build(
+                    references, str(aspect_ratio), float(duration_seconds),
+                    int(width), int(height))[0]
 
-            model = h3_model or MiniMaxH3ModelLoader().load(
-                model_root, dtype)[0]
-            te = h3_text_encoder or MiniMaxH3TextEncoderLoader().load(
-                model_root, dtype, partition="Ref2VA")[0]
-            vae = h3_vae_bundle or MiniMaxH3VAELoader().load(
-                model_root, partition="Ref2VA")[0]
+            static_key = _static_conditioning_key(
+                mode="ref2va", prompt=prompt, model_root=str(model_root),
+                dtype=dtype, target=target,
+                media=(image_list, video_list, audio_list, str(ref_image_size or "match")),
+                text_encoder=h3_text_encoder, vae=h3_vae_bundle,
+            )
+            cached_conditioning = get_encode_cache().get(static_key)
+            static_cache_hit = isinstance(cached_conditioning, Mapping)
 
-            references = None
-            for image in image_list:
-                references = MiniMaxH3Ref2VAImageReference().append(
-                    image, references)[0]
-            for video in video_list:
-                # 官方语义：type=video，若素材带音轨则自动兼作音频参考
-                references = MiniMaxH3Ref2VAVideoReference().append(
-                    video, "video", references)[0]
-            for audio in audio_list:
-                references = MiniMaxH3Ref2VAAudioReference().append(
-                    audio, references)[0]
+            with tel.stage("entry_model_loader"):
+                model = h3_model or _cached_component(
+                    "dit", f"merged|ref2va|{model_root}|{dtype}",
+                    lambda: MiniMaxH3ModelLoader().load(model_root, dtype)[0],
+                )
+            with tel.stage("entry_vae_loader"):
+                vae = h3_vae_bundle or _cached_component(
+                    "vae", f"merged|ref2va|{model_root}",
+                    lambda: MiniMaxH3VAELoader().load(
+                        model_root, partition="Ref2VA")[0],
+                )
 
-            target = MiniMaxH3Ref2VATarget().build(
-                references, str(aspect_ratio), float(duration_seconds),
-                int(width), int(height))[0]
-            conditioning = MiniMaxH3Ref2VAEncode().encode(
-                te, vae, target, references, prompt,
-                str(ref_image_size or "match"))[0]
-            av_latent = MiniMaxH3EmptyAVLatent().generate(target)[0]
+            if static_cache_hit:
+                conditioning = dict(cached_conditioning)
+            else:
+                with tel.stage("entry_text_encoder_loader"):
+                    te = h3_text_encoder or _cached_component(
+                        "text_encoder", f"merged|ref2va|{model_root}|{dtype}",
+                        lambda: MiniMaxH3TextEncoderLoader().load(
+                            model_root, dtype, partition="Ref2VA")[0],
+                    )
+                with tel.stage("entry_conditioning_encode"):
+                    conditioning = MiniMaxH3Ref2VAEncode().encode(
+                        te, vae, target, references, prompt,
+                        str(ref_image_size or "match"))[0]
+                get_encode_cache().put(static_key, conditioning)
+
+            with tel.stage("entry_latent_prepare"):
+                av_latent = MiniMaxH3EmptyAVLatent().generate(target)[0]
 
             frames, audio, sampled = _sample_and_decode(
                 h3_model=model, conditioning=conditioning, av_latent=av_latent,
@@ -599,6 +781,7 @@ if io is not None:
                 sampler_mode=sampler_mode,
                 allow_accel_with_res_multistep=allow_accel_with_res_multistep,
                 denoise_video=True, sampler_config=sampler_config,
+                entry_telemetry=tel, static_cache_hit=static_cache_hit,
             )
             return io.NodeOutput(frames, audio, sampled)
 

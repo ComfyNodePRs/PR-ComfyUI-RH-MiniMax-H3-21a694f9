@@ -1337,16 +1337,23 @@ def _encode_prompt(handle: Any, prompt: str):
             result = encode(prompt)
         return _normalise_prompt_embeddings(result)
     finally:
-        # The source runtime never co-resides the ~64 GB Qwen encoder with the
-        # ~62 GB DiT.  Enforce that boundary even if encode_prompt raises.
-        offload = _wrapper_value(
-            handle,
-            "offload_after_inference",
-            "offload",
-            "release_from_device",
-        )
-        if callable(offload):
-            offload()
+        _release_text_encoder(handle)
+
+
+def _release_text_encoder(handle: Any) -> str:
+    """Park Qwen on high-VRAM cards; otherwise preserve the cold boundary."""
+    park = getattr(handle, "park_after_inference", None)
+    if callable(park):
+        return str(park())
+    offload = _wrapper_value(
+        handle,
+        "offload_after_inference",
+        "offload",
+        "release_from_device",
+    )
+    if callable(offload):
+        offload()
+    return "cold"
 
 
 def _build_t2va_packed(prompt_embeds: Any, target: Mapping[str, Any]):
@@ -1586,6 +1593,7 @@ def _vae_device_session(adapter: Any, load_device: Any):
     """
     from ..runtime.h3_settings import OPT_VAE_RESIDENCY
     try:
+        _prepare_phase_memory(adapter, load_device)
         adapter.to(load_device)
         yield adapter
     finally:
@@ -1594,6 +1602,57 @@ def _vae_device_session(adapter: Any, load_device: Any):
         finally:
             if not OPT_VAE_RESIDENCY:
                 model_management.soft_empty_cache()
+
+
+def _module_storage_bytes(adapter: Any) -> int:
+    """Count unique parameter/buffer storage without materialising state_dict."""
+    module = getattr(adapter, "raw_model", None) or getattr(adapter, "model", None) or adapter
+    tensors = []
+    for method_name in ("parameters", "buffers"):
+        method = getattr(module, method_name, None)
+        if callable(method):
+            try:
+                tensors.extend(method())
+            except Exception:
+                pass
+    total = 0
+    seen: set[tuple[int, int]] = set()
+    for tensor in tensors:
+        try:
+            storage = tensor.untyped_storage()
+            key = (int(storage.data_ptr()), int(storage.nbytes()))
+            if key in seen:
+                continue
+            seen.add(key)
+            total += key[1]
+        except Exception:
+            try:
+                total += int(tensor.numel()) * int(tensor.element_size())
+            except Exception:
+                pass
+    return total
+
+
+def _prepare_phase_memory(adapter: Any, load_device: Any) -> int:
+    """Ask Comfy to free only enough memory for a VAE phase.
+
+    This preserves dynamic DiT/Qwen residency on large cards while still
+    evicting enough managed weights on 24/48 GB cards before the direct VAE
+    adapter moves to CUDA.
+    """
+    from ..runtime.h3_settings import VAE_PHASE_MEMORY_RESERVE
+
+    free_memory = getattr(model_management, "free_memory", None)
+    if not callable(free_memory) or not str(load_device).startswith("cuda"):
+        return 0
+    required = _module_storage_bytes(adapter) + int(VAE_PHASE_MEMORY_RESERVE)
+    free_memory(required, load_device)
+    logging.getLogger(__name__).info(
+        "H3 phase memory prepared required=%.2fGiB device=%s",
+        required / 2**30,
+        load_device,
+    )
+    return required
 
 
 def _decode_video(adapter: Any, latent: Any, target: Mapping[str, Any]):
@@ -1927,9 +1986,7 @@ def _multimodal_qwen_encode(
             get_encode_cache().put(cache_key, out)
         return out
     finally:
-        offload = getattr(handle, "offload_after_inference", None)
-        if callable(offload):
-            offload()
+        _release_text_encoder(handle)
 
 
 def _vae_bundle_components(wrapper: Mapping[str, Any]) -> tuple[Any, Any]:

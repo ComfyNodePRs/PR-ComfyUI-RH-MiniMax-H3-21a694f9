@@ -59,6 +59,7 @@ from ..h3_settings import (
     OPT_FUSED_QK_ROPE,
     OPT_FUSED_QK_ROPE_CUDA_ONLY,
     OPT_INT8_FUSED_SWIGLU,
+    OPT_COMFY_NATIVE_PREFETCH,
     OPT_PREPARED_STRUCTURE,
     OPT_SDPA_PRECOMPUTED_BOUNDS,
     QKV_SCALE_SUFFIX,
@@ -82,6 +83,28 @@ from ..frame_rate import (
 
 
 LOGGER = logging.getLogger(__name__)
+
+
+def _native_prefetch_queue(blocks: Any, device: Any):
+    """Use the same dynamic-VBAR queue as Comfy's native H3 model."""
+    if not OPT_COMFY_NATIVE_PREFETCH or not str(device).startswith("cuda"):
+        return None
+    try:
+        import comfy.model_prefetch as model_prefetch
+    except ImportError:
+        return None
+    # Dynamic ModelPatcher modules expose ``_v``. Avoid constructing a queue
+    # for full-resident BF16 and the plugin's separate layerwise hook path.
+    if not any(
+        hasattr(module, "_v")
+        for block in blocks
+        for module in block.modules()
+    ):
+        return None
+    queue = model_prefetch.make_prefetch_queue(
+        list(blocks), device, {"prefetch_dynamic_vbars": True}
+    )
+    return (model_prefetch, queue) if queue is not None else None
 
 
 def _linear_cls(operations: Any | None):
@@ -1400,17 +1423,26 @@ class MiniMaxH3DiTModel(nn.Module):
                 "曲线表 checkpoint 的 adaLN 权重已是低秩形式，跳过 AdaLN 预计算"
             )
         fr_key = None if frame_rate is None else round(float(frame_rate), 6)
-        if self._adaln_weights_released and self._modulation_cache is not None:
+        if self._modulation_cache is not None:
             needed = {
                 round(float(t), 6)
                 for t in torch.as_tensor(timesteps, dtype=torch.float32).tolist()
             }
             cached_fr = getattr(self._modulation_cache, "frame_rate", None)
-            if not needed.issubset(self._modulation_cache.timestep_rows) or cached_fr != fr_key:
+            cache_matches = (
+                needed.issubset(self._modulation_cache.timestep_rows)
+                and cached_fr == fr_key
+            )
+            if cache_matches:
+                return self._modulation_cache
+            if self._adaln_weights_released:
                 raise RuntimeError(
                     "AdaLN 权重已释放，无法为新的 timestep/frame_rate 重新预计算；请重新加载 DiT"
                 )
-            return self._modulation_cache
+            # Drop a retained-weight cache before building its replacement;
+            # schedule changes can otherwise hold two ~GiB host caches at the
+            # same time on long runs.
+            self._modulation_cache = None
         return precompute_dit_modulation(
             self, timesteps, compute_device=compute_device,
             cache_device=cache_device, release_weights=release_weights,
@@ -1610,12 +1642,25 @@ class MiniMaxH3DiTModel(nn.Module):
 
         mod_cache = self._modulation_cache
         final_modulation = None
+        modulation_rows = None
         if mod_cache is not None:
-            final_modulation = mod_cache.final_layer(unique_timesteps, device=device)
+            # rows() includes a CUDA -> host scalar synchronization.  Resolve
+            # once here instead of repeating it for final + every DiT block.
+            modulation_rows = mod_cache.rows(unique_timesteps)
+            final_modulation = mod_cache.final_layer(
+                unique_timesteps, device=device, rows=modulation_rows
+            )
 
+        native_prefetch = _native_prefetch_queue(self.blocks, device)
         for i, block in enumerate(self.blocks):
+            if native_prefetch is not None:
+                native_prefetch[0].prefetch_queue_pop(
+                    native_prefetch[1], device, block
+                )
             modulation = (
-                mod_cache.block(i, unique_timesteps, device=device)
+                mod_cache.block(
+                    i, unique_timesteps, device=device, rows=modulation_rows
+                )
                 if mod_cache is not None else None
             )
             hidden_states = block(
@@ -1627,6 +1672,10 @@ class MiniMaxH3DiTModel(nn.Module):
                 max_seqlen=max_seqlen,
                 cu_seqlens_bounds=cu_seqlens_bounds,
                 modulation=modulation,
+            )
+        if native_prefetch is not None:
+            native_prefetch[0].prefetch_queue_pop(
+                native_prefetch[1], device, None
             )
 
         video_logits, audio_logits = self.final_layer(

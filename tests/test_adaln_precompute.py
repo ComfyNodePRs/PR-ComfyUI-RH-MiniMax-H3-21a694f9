@@ -74,70 +74,112 @@ class TestAdalnPrecompute(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             model.precompute_modulation([0.25, 0.5, 0.75], release_weights=True)
 
-    def test_skips_when_comfy_managed(self):
-        """INT8/lowvram 的 comfy ops Linear 由 ModelPatcher 记账，必须跳过预计算。"""
+    def test_comfy_managed_precompute_keeps_weights_and_matches_eager(self):
+        """Comfy Linear 可批量预计算，但不能绕过 ModelPatcher 释放权重。"""
         import torch
         from minimax_h3_nodes.runtime.dit import MiniMaxH3DiTModel
         from minimax_h3_nodes.runtime.modulation_cache import (
-            H3PrecomputeUnsupported, _comfy_managed,
+            _comfy_managed,
         )
         self.assertFalse(_comfy_managed(torch.nn.Linear(2, 2)))
 
         class _ComfyLinear(torch.nn.Linear):  # 模拟 comfy.ops 的 cast-weights Linear
             comfy_cast_weights = True
 
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.forward_calls = 0
+
+            def forward(self, input):
+                self.forward_calls += 1
+                return super().forward(input)
+
         self.assertTrue(_comfy_managed(_ComfyLinear(2, 2)))
         model = MiniMaxH3DiTModel(_tiny_cfg(), device="cpu", dtype=torch.float32).eval()
-        old = model.blocks[0].adaln_proj.linear
-        managed = _ComfyLinear(old.in_features, old.out_features)
-        model.blocks[0].adaln_proj.linear = managed
-        with self.assertRaises(H3PrecomputeUnsupported):
-            model.precompute_modulation([0.25, 0.5], release_weights=True)
-        # 未释放任何权重
-        self.assertGreater(int(model.blocks[1].adaln_proj.linear.weight.numel()), 0)
+        for proj in [
+            *(block.adaln_proj for block in model.blocks),
+            model.final_layer.adaln_proj,
+        ]:
+            old = proj.linear
+            managed = _ComfyLinear(old.in_features, old.out_features)
+            managed.load_state_dict(old.state_dict())
+            proj.linear = managed
+        kwargs = _fwd_kwargs()
+        with torch.inference_mode():
+            v0, a0 = model(**kwargs)
+            for proj in [
+                *(block.adaln_proj for block in model.blocks),
+                model.final_layer.adaln_proj,
+            ]:
+                proj.linear.forward_calls = 0
+            cache = model.precompute_modulation(
+                [0.25, 0.5, 0.999, 1.0], release_weights=True
+            )
+            for _ in range(20):
+                v1, a1 = model(**kwargs)
+        self.assertGreater(cache.bytes(), 0)
+        self.assertTrue(torch.allclose(v0, v1, atol=1e-5, rtol=1e-5))
+        self.assertTrue(torch.allclose(a0, a1, atol=1e-5, rtol=1e-5))
+        # 请求 release_weights=True 也必须保留全部 Patcher 受管权重。
+        for block in model.blocks:
+            self.assertGreater(int(block.adaln_proj.linear.weight.numel()), 0)
+            self.assertEqual(block.adaln_proj.linear.forward_calls, 1)
+        self.assertGreater(int(model.final_layer.adaln_proj.linear.weight.numel()), 0)
+        self.assertEqual(model.final_layer.adaln_proj.linear.forward_calls, 1)
         self.assertFalse(getattr(model, "_adaln_weights_released", False))
 
-    def test_skip_message_distinguishes_quantized_adaln(self):
-        """跳过预计算是赚是亏取决于 adaLN 有没有量化，消息必须说清楚。
-
-        量化后这条路本就被量化取代，把它报成"少一项显存优化"会让人以为
-        量化没生效（实际 adaLN 已从 24.35 GiB 降到 12.23 GiB）。
-        """
+    def test_matching_cache_is_reused_when_weights_are_retained(self):
         import torch
         from minimax_h3_nodes.runtime.dit import MiniMaxH3DiTModel
-        from minimax_h3_nodes.runtime.modulation_cache import (
-            H3PrecomputeUnsupported, _is_quantized,
+        model = MiniMaxH3DiTModel(_tiny_cfg(), device="cpu", dtype=torch.float32).eval()
+        first = model.precompute_modulation(
+            [0.25, 0.5, 0.999, 1.0], release_weights=False
         )
+        second = model.precompute_modulation([0.25, 0.5], release_weights=False)
+        self.assertIs(second, first)
 
-        class _ComfyLinear(torch.nn.Linear):
-            comfy_cast_weights = True
+    def test_forward_resolves_modulation_rows_once(self):
+        import torch
+        from minimax_h3_nodes.runtime.dit import MiniMaxH3DiTModel
+        model = MiniMaxH3DiTModel(_tiny_cfg(), device="cpu", dtype=torch.float32).eval()
+        cache = model.precompute_modulation(
+            [0.25, 0.5, 0.999, 1.0], release_weights=False
+        )
+        original = cache.rows
+        calls = []
 
-        class _QuantizedWeight(torch.Tensor):  # comfy 的 QuantizedTensor 替身
-            _layout_cls = "TensorWiseINT8Layout"
+        def counted(unique_timesteps):
+            calls.append(1)
+            return original(unique_timesteps)
 
-        self.assertFalse(_is_quantized(torch.nn.Linear(2, 2)))
+        cache.rows = counted
+        with torch.inference_mode():
+            model(**_fwd_kwargs())
+        self.assertEqual(len(calls), 1)
 
-        def _skip_message(quantized: bool) -> str:
-            model = MiniMaxH3DiTModel(_tiny_cfg(), device="cpu", dtype=torch.float32).eval()
-            for block in model.blocks:
-                old = block.adaln_proj.linear
-                managed = _ComfyLinear(old.in_features, old.out_features)
-                if quantized:
-                    managed.weight = torch.nn.Parameter(
-                        managed.weight.detach().as_subclass(_QuantizedWeight)
-                    )
-                block.adaln_proj.linear = managed
-            with self.assertRaises(H3PrecomputeUnsupported) as ctx:
-                model.precompute_modulation([0.25, 0.5], release_weights=True)
-            return str(ctx.exception)
+    def test_native_vbar_prefetch_queue_is_used_when_available(self):
+        import sys
+        import types
+        import torch
+        from unittest import mock
+        from minimax_h3_nodes.runtime.dit import _impl
 
-        quantized_msg = _skip_message(True)
-        self.assertIn("已由量化取代", quantized_msg)
-        self.assertNotIn("全程驻留", quantized_msg)
-
-        plain_msg = _skip_message(False)
-        self.assertIn("全程驻留", plain_msg)
-        self.assertNotIn("已由量化取代", plain_msg)
+        block = torch.nn.Sequential(torch.nn.Linear(2, 2))
+        block[0]._v = object()
+        fake = types.ModuleType("comfy.model_prefetch")
+        fake.make_prefetch_queue = mock.Mock(return_value=[None, block, None])
+        parent = types.ModuleType("comfy")
+        parent.model_prefetch = fake
+        with mock.patch.dict(
+            sys.modules,
+            {"comfy": parent, "comfy.model_prefetch": fake},
+        ):
+            resolved = _impl._native_prefetch_queue([block], "cuda:0")
+        self.assertIsNotNone(resolved)
+        fake.make_prefetch_queue.assert_called_once()
+        self.assertTrue(
+            fake.make_prefetch_queue.call_args.args[2]["prefetch_dynamic_vbars"]
+        )
 
 if __name__ == "__main__":
     unittest.main()

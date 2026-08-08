@@ -401,7 +401,19 @@ class MiniMaxH3TextEncoder:
         if self.load_device.type != "cuda":
             return self
         if self._inference_active and self.device == self.load_device:
-            return self
+            # Comfy may have evicted the dynamic Linear patcher while leaving
+            # our small static tensors on CUDA. Do not trust the logical flag
+            # unless some streamed weights are still registered.
+            if self._linear_patcher is None:
+                return self
+            try:
+                if int(self._linear_patcher.loaded_size()) > 0:
+                    return self
+            except (AttributeError, TypeError, ValueError):
+                pass
+            LOGGER.info("Qwen warm marker invalidated after Comfy eviction")
+            self._inference_active = False
+            self._set_compute_device(None)
 
         if self.quantized and ALLOW_PARTIAL_OFFLOAD_INT8:
             patcher = self._ensure_linear_patcher()
@@ -483,6 +495,30 @@ class MiniMaxH3TextEncoder:
         self._set_compute_device(self.load_device)
         self._inference_active = True
         return self
+
+    def park_after_inference(self) -> str:
+        """Retain Qwen only on cards that can safely share H3's later phases."""
+        import torch
+
+        total = 0
+        try:
+            if self.load_device.type == "cuda" and torch.cuda.is_available():
+                total = int(torch.cuda.get_device_properties(self.load_device).total_memory)
+        except Exception:
+            total = 0
+        if (
+            OPT_TEXT_ENCODER_RESIDENCY
+            and total >= int(TEXT_ENCODER_RESIDENCY_MIN_VRAM)
+            and self._inference_active
+            and self.device == self.load_device
+        ):
+            LOGGER.info(
+                "Qwen residency park: gpu-resident total_vram=%.2fGiB",
+                total / 2**30,
+            )
+            return "gpu-resident"
+        self.offload_after_inference()
+        return "cold"
 
     def offload_after_inference(self) -> None:
         import torch

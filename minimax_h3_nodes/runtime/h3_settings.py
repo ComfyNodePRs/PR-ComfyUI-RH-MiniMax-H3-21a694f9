@@ -33,12 +33,10 @@ H3_COMPONENT_KINDS = (
 )
 # DiT 量化脚本建议 --exclude。token_refiner 每次采样只跑一次（见
 # sampler_core 的 refine_prompt_embeds），量化它没有热路径收益。
-# adaln_proj 曾在这里：当时的设想是靠 OPT_ADALN_PRECOMPUTE 在运行时预计算后
-# 释放整块权重，比量化更划算。但那条优化在 INT8 下恒被跳过——modulation_cache
-# 拒绝接管 Comfy cast-weights Linear，而 INT8 权重必然是——于是 adaLN 的
-# [96768, 2688] 以 BF16 全程驻留（50 层共 24.35 GiB，占 DiT 的 56%），
-# 既没量化也没释放。官方 int8_convrot 对它取 groupsize 64，本脚本的
-# best_gs(2688) 推导结果相同。
+# adaln_proj 也必须量化：即使 OPT_ADALN_PRECOMPUTE 会把所有 timestep 合并成
+# 大 batch，Comfy ModelPatcher 管理下仍不能绕过其记账清空权重。运行时会安全地
+# 保留受管权重、只缓存投影结果；量化继续降低初始驻留和单次预计算搬运成本。
+# 官方 int8_convrot 对它取 groupsize 64，本脚本的 best_gs(2688) 推导结果相同。
 QUANT_EXCLUDE_HINT = "token_refiner"
 # ---- adaLN 曲线表 checkpoint（PR#15224；见 runtime/adaln_curve.py）----
 ADALN_CURVE_TABLE_KEY = "adaln_t_table"  # checkpoint buffer 名，[grid, rank] fp32
@@ -75,6 +73,7 @@ OPT_ADALN_CACHE_DEVICE = "auto"  # auto|ram|vram；auto：总显存>40GB 放 VRA
 OPT_INT8_FUSED_SWIGLU = True  # INT8 MLP：swiglu 折进激活量化 kernel（需新版 comfy.ops）
 OPT_FUSED_QK_ROPE = True  # 注意力：融合 per-head RMSNorm + split-half RoPE（需 comfy-kitchen）
 OPT_FUSED_QK_ROPE_CUDA_ONLY = True  # comfy-kitchen 只有 CUDA 实现，非 CUDA 一律回退
+OPT_COMFY_NATIVE_PREFETCH = True  # INT8/VBAR：复用 Comfy 原生 block 预取队列
 OPT_PREBUILT_TIMESTEPS = True  # 预生成连续 sigma/timestep 张量
 OPT_DYNAMIC_ACTIVATION_RESERVE = True  # 按画布估算激活预留
 DIT_DEBUG_STRUCTURE_CHECKS = False  # True 时 forward 每步恢复 .item() 校验
@@ -85,7 +84,12 @@ RESIDENCY_TTL_SECONDS = 120  # 空闲 TTL 后冷卸载
 RESIDENCY_VAE_TTL_SECONDS = 60  # VAE 短 TTL
 OPT_ENCODE_CACHE = True  # Qwen/条件编码 LRU
 ENCODE_CACHE_MAX_BYTES = 2 << 30  # 文本+视觉特征缓存上限
+OPT_ALL_IN_ONE_COMPONENT_CACHE = True  # 一体化节点复用内部 Loader 产物
+ALL_IN_ONE_HEAVY_CACHE_MIN_RAM = 96 << 30  # 低于此内存只缓存 VAE，避免宿主 OOM
+OPT_TEXT_ENCODER_RESIDENCY = True  # 高显存机器允许 Qwen 等待 Comfy 按需逐出
+TEXT_ENCODER_RESIDENCY_MIN_VRAM = 64 << 30
 OPT_VAE_RESIDENCY = True  # VAE session 短 TTL 复用
+VAE_PHASE_MEMORY_RESERVE = 4 << 30  # VAE 权重之外的输入/工作区预留
 OPT_WRITE_SIDECAR = True  # Decode 旁写 JSON 元数据
 FORCE_ABSOLUTE_MODEL_ROOTS = False  # True=COMBO 一律写绝对路径；False 时同名冲突才回退绝对路径
 # ---- 可观测性 / 基准 ----

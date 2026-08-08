@@ -1008,6 +1008,41 @@ class H3ModelHandle:
                 self.residency_mode = "gpu-resident"
                 LOGGER.info("DiT residency warm hit: gpu-resident")
                 return self.model
+            if (
+                warm == "partial-warm"
+                and self.quantized
+                and self.model_patcher is not None
+                and getattr(self.model, "_h3_compute_device", None) is not None
+            ):
+                # A parked INT8 ModelPatcher already has a valid mixture of
+                # resident and cast-on-demand weights. Re-entering
+                # load_models_gpu() makes it rebuild/pin that placement even
+                # when nothing was evicted. Trust the warm lease only after
+                # checking both parts of the physical contract: some patcher
+                # weights remain registered and native tensors are still on
+                # the compute device. If another model reclaimed either bank,
+                # fall through to the normal self-healing load path.
+                try:
+                    loaded_bytes = int(self.model_patcher.loaded_size())
+                except (AttributeError, TypeError, ValueError):
+                    loaded_bytes = 0
+                misplaced_static = _misplaced_nonstreamable_tensors(
+                    self.model,
+                    self.load_device,
+                )
+                if loaded_bytes > 0 and not misplaced_static:
+                    self.residency_mode = "partial-warm"
+                    LOGGER.info(
+                        "DiT residency warm hit: partial-warm (%.2f MiB resident)",
+                        loaded_bytes / (1024 ** 2),
+                    )
+                    return self.model
+                LOGGER.info(
+                    "DiT partial-warm state invalidated; reloading placement "
+                    "(resident=%.2f MiB, misplaced_static=%s)",
+                    loaded_bytes / (1024 ** 2),
+                    len(misplaced_static),
+                )
 
             if self._use_layerwise():  # BF16：按层预取，避免整模 force_full_load
                 if self.model_patcher is not None:

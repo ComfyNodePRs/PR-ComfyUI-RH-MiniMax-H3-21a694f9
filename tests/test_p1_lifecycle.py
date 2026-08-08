@@ -37,6 +37,63 @@ class TestEncodeCache(unittest.TestCase):
             self.assertIsNone(c.get(k1))
             self.assertEqual(c.get(k2), b"y" * 40)
 
+    def test_nested_values_are_counted_and_stats_report_hits(self):
+        import torch
+        from minimax_h3_nodes.runtime.encode_cache import EncodeCache
+
+        c = EncodeCache(max_bytes=1024)
+        value = {"rows": [torch.ones(4), torch.ones(2)]}
+        with mock.patch("minimax_h3_nodes.runtime.encode_cache.OPT_ENCODE_CACHE", True):
+            c.put("nested", value)
+            hit = c.get("nested")
+        self.assertEqual(hit["rows"][0].device.type, "cpu")
+        self.assertGreaterEqual(c.stats()["bytes"], 24)
+        self.assertEqual(c.stats()["hits"], 1)
+
+
+class TestAllInOneComponentCache(unittest.TestCase):
+    def test_low_ram_only_caches_vae(self):
+        from minimax_h3_nodes.runtime.component_cache import AllInOneComponentCache
+
+        cache = AllInOneComponentCache(memory_limit=64 << 30)
+        calls = []
+        with mock.patch(
+            "minimax_h3_nodes.runtime.component_cache.OPT_ALL_IN_ONE_COMPONENT_CACHE",
+            True,
+        ):
+            cache.get_or_load("dit", "m", lambda: calls.append("dit") or object())
+            cache.get_or_load("dit", "m", lambda: calls.append("dit") or object())
+            first, hit1 = cache.get_or_load(
+                "vae", "v", lambda: calls.append("vae") or object()
+            )
+            second, hit2 = cache.get_or_load(
+                "vae", "v", lambda: calls.append("vae") or object()
+            )
+        self.assertEqual(calls, ["dit", "dit", "vae"])
+        self.assertFalse(hit1)
+        self.assertTrue(hit2)
+        self.assertIs(first, second)
+
+    def test_high_ram_reuses_heavy_component_and_evicts_old_release(self):
+        from minimax_h3_nodes.runtime.component_cache import AllInOneComponentCache
+
+        class Handle:
+            def __init__(self): self.offloads = 0
+            def offload_after_inference(self): self.offloads += 1
+
+        cache = AllInOneComponentCache(memory_limit=128 << 30)
+        old = {"handle": Handle()}
+        with mock.patch(
+            "minimax_h3_nodes.runtime.component_cache.OPT_ALL_IN_ONE_COMPONENT_CACHE",
+            True,
+        ):
+            cache.get_or_load("dit", "old", lambda: old)
+            same, hit = cache.get_or_load("dit", "old", lambda: object())
+            cache.get_or_load("dit", "new", lambda: {"handle": Handle()})
+        self.assertTrue(hit)
+        self.assertIs(same, old)
+        self.assertEqual(old["handle"].offloads, 1)
+
 class TestResidency(unittest.TestCase):
     def test_safe_policy_always_cold(self):
         from minimax_h3_nodes.runtime.residency import H3ResidencyManager

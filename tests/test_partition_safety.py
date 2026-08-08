@@ -439,6 +439,54 @@ class PartitionSafetyTests(unittest.TestCase):
         )
         self.assertFalse(hasattr(model, "_h3_compute_device"))
 
+    def test_int8_partial_warm_reuses_valid_patcher_placement(self):
+        from minimax_h3_nodes.runtime.model_loader import _impl as model_loader
+
+        class FakeModel:
+            _h3_residency_mode = "partial-warm"
+            _h3_compute_device = "cuda:0"
+
+        class FakePatcher:
+            @staticmethod
+            def loaded_size():
+                return 512 << 20
+
+        torch = types.ModuleType("torch")
+        comfy = types.ModuleType("comfy")
+        comfy.__path__ = []
+        management = types.ModuleType("comfy.model_management")
+        management.load_models_gpu = mock.Mock(
+            side_effect=AssertionError("valid partial-warm placement must not reload")
+        )
+        comfy.model_management = management
+        model = FakeModel()
+        handle = H3ModelHandle(
+            model=model,
+            model_patcher=FakePatcher(),
+            component_path=Path("/tmp/fake-h3-transformer"),
+            load_device="cuda:0",
+            offload_device="cpu",
+            dtype="bfloat16",
+            metadata={},
+            checkpoint_files=(),
+            quantized=True,
+        )
+
+        with mock.patch.dict(
+            sys.modules,
+            {
+                "torch": torch,
+                "comfy": comfy,
+                "comfy.model_management": management,
+            },
+        ), mock.patch.object(
+            model_loader, "_misplaced_nonstreamable_tensors", return_value=[]
+        ):
+            self.assertIs(handle.load_for_inference(), model)
+
+        self.assertEqual(handle.residency_mode, "partial-warm")
+        management.load_models_gpu.assert_not_called()
+
     def test_int8_partial_native_move_failure_rolls_back_both_banks(self):
         from minimax_h3_nodes.runtime.model_loader import _impl as model_loader
 

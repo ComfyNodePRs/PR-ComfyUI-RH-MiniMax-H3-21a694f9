@@ -64,10 +64,9 @@ class MiniMaxH3DecodeAV:
                 "VAE bundle 必须同时包含 video_vae 和 audio_vae"
             )
         _require_comfy()
-        # Decode components sequentially.  Keeping either the 62 GB DiT or
-        # both VAEs resident defeats ComfyUI's memory manager on real H3
-        # hardware.
-        model_management.unload_all_models()
+        # Decode components sequentially. _vae_device_session asks Comfy to
+        # free only the bytes needed for each adapter instead of flushing all
+        # managed models, so high-memory cards retain useful DiT/Qwen banks.
         load_device = model_management.get_torch_device()
         from ..runtime.telemetry import H3Telemetry
         tel = H3Telemetry(device=load_device)
@@ -101,4 +100,3 @@ class MiniMaxH3DecodeAV:
         except Exception as exc:
             logging.getLogger(__name__).warning("H3 sidecar 写入失败: %s", exc)
         return (frames, audio)
-

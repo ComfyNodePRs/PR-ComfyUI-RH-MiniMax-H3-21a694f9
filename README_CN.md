@@ -146,8 +146,9 @@ partial/streaming offload。两种路径都需要较大的主机内存和高速�
 `OPT_ADALN_SEGMENT_BROADCAST`（adaLN 按连续段广播 in-place，避免每层
 `index_select` 物化整序列调制张量）、
 `OPT_ADALN_PRECOMPUTE` / `OPT_ADALN_RELEASE_WEIGHTS`（采样前预计算全部
-timestep 的 adaLN 并释放约 40% DiT 权重；缓存设备由 `OPT_ADALN_CACHE_DEVICE`
-控制：`auto`/`ram`/`vram`）、
+timestep 的 adaLN；普通权重可释放约 40% DiT 权重，INT8/lowvram 下保留
+ModelPatcher 受管权重但仍把小批量逐步投影合成一次大批量计算；缓存设备由
+`OPT_ADALN_CACHE_DEVICE` 控制：`auto`/`ram`/`vram`）、
 `OPT_PREBUILT_TIMESTEPS`（预生成连续 sigma/timestep 张量）、
 `OPT_DYNAMIC_ACTIVATION_RESERVE`（按画布/序列估算激活预留并分档
 `full`/`layerwise`/`partial`/`reject`；采样输出带 `residency_mode`）。
@@ -156,7 +157,14 @@ timestep 的 adaLN 并释放约 40% DiT 权重；缓存设备由 `OPT_ADALN_CACH
 - `OPT_RESIDENCY_LEASE` + `RESIDENCY_POLICY`（`safe`/`balanced`/`resident`）：
   推理后 DiT 租约驻留（`gpu-resident` / `layerwise-warm`），TTL 后冷卸载；
 - `OPT_ENCODE_CACHE`：文本 / 多模态 Qwen / VAE 条件 rows 共用 LRU（CPU，按字节上限）；
+- 一体化节点额外缓存完整静态 conditioning；只改 seed 时跳过 Qwen 与关键帧 VAE。
+  `OPT_ALL_IN_ONE_COMPONENT_CACHE` 复用内部 Loader 产物，宿主内存低于 96 GiB 时只缓存
+  VAE，避免为提速挤爆 RAM；
+- `OPT_TEXT_ENCODER_RESIDENCY`：显存不少于 64 GiB 时允许 Qwen 暂驻，较小显存仍立即
+  offload；阶段切换改为 `free_memory(required)`，不再无条件清空全部 Comfy 模型；
 - `OPT_VAE_RESIDENCY`：VAE offload 后跳过 `soft_empty_cache`，便于连续任务回载；
+- `OPT_COMFY_NATIVE_PREFETCH`：INT8/VBAR DiT 复用 Comfy 原生 block 预取队列，让下一层
+  权重传输与当前层计算重叠；
 - `FORCE_ABSOLUTE_MODEL_ROOTS`：`True` 时 loader COMBO 一律写绝对路径；默认 `False`，
   按 ComfyUI 目录型模型的约定显示相对搜索路径的短名（如 `MiniMax-H3`），解析时按
   `folder_paths` 搜索路径顺序取首个命中；
@@ -172,7 +180,8 @@ timestep 的 adaLN 并释放约 40% DiT 权重；缓存设备由 `OPT_ADALN_CACH
 
 ## 基准与可观测性
 
-- `OPT_TELEMETRY`：采样/解码写入阶段耗时、每步 P50/P95、峰值显存；sidecar 带 `telemetry`
+- `OPT_TELEMETRY`：Loader、Qwen/conditioning、采样、解码阶段耗时、缓存命中、每步
+  P50/P95 与峰值显存；sidecar 带 `telemetry`
 - 24GB 主矩阵：`benchmarks/matrix.json` + 采集说明 `benchmarks/BASELINE_24GB.md`
 - 汇总：`python3 benchmarks/run_matrix.py --sidecars <Comfy output> --out benchmarks/results`
 - latent golden：`python3 benchmarks/compare_golden.py --ref a.pt --cand b.pt`（默认 accel=off）

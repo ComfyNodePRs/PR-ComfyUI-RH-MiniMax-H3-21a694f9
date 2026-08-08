@@ -691,7 +691,6 @@ class MiniMaxH3EncodeVideoAVLatent:  # IMAGE→video latent 写入 Empty AV 壳�
         if video_vae is None:
             raise RuntimeError("VAE bundle 缺少 video_vae")
         _require_comfy()
-        model_management.unload_all_models()
         load_device = model_management.get_torch_device()
         pixels = frames if isinstance(frames, t.Tensor) else t.as_tensor(frames)
         if pixels.ndim == 4:  # [T,H,W,C] Comfy IMAGE

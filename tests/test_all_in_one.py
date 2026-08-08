@@ -13,6 +13,8 @@ from minimax_h3_nodes.api.all_in_one import (
     MODE_V2A,
     auto_v2a_duration_seconds,
     derive_video_gen_mode,
+    _runtime_fingerprint,
+    _static_conditioning_key,
     validate_reference_counts,
 )
 
@@ -37,6 +39,28 @@ class VideoGenModeTests(unittest.TestCase):
     def test_keyframes_and_source_video_conflict(self):
         with self.assertRaises(ValueError):
             derive_video_gen_mode(first_frame=object(), source_video=object())
+
+
+class StaticStageFingerprintTests(unittest.TestCase):
+    def test_tensor_version_invalidates_process_local_fingerprint(self):
+        import torch
+
+        value = torch.zeros(1, 2, 2, 3)
+        before = _runtime_fingerprint(value)
+        value.add_(1)
+        self.assertNotEqual(before, _runtime_fingerprint(value))
+
+    def test_seed_is_not_part_of_static_conditioning_key(self):
+        target = {"width": 640, "height": 640, "frame_count": 124}
+        first = _static_conditioning_key(
+            mode="fl2va", prompt="p", model_root="m", dtype="auto",
+            target=target, media=("image",), text_encoder=None, vae=None,
+        )
+        second = _static_conditioning_key(
+            mode="fl2va", prompt="p", model_root="m", dtype="auto",
+            target=dict(target), media=("image",), text_encoder=None, vae=None,
+        )
+        self.assertEqual(first, second)
 
 
 class AutoV2ADurationTests(unittest.TestCase):

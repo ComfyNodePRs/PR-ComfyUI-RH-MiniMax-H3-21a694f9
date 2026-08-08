@@ -267,7 +267,6 @@ class MiniMaxH3FL2VAEncode:
 
         video_vae, _ = _vae_bundle_components(vae_wrapper)
         _require_comfy()
-        model_management.unload_all_models()
         load_device = model_management.get_torch_device()
         condition_blocks = []
         with _vae_device_session(video_vae, load_device):
@@ -560,7 +559,6 @@ class MiniMaxH3Ref2VAEncode:
 
             video_vae, audio_vae = _vae_bundle_components(vae_wrapper)
             _require_comfy()
-            model_management.unload_all_models()
             load_device = model_management.get_torch_device()
             visual_blocks: dict[int, Mapping[str, Any]] = {}
             audio_blocks: dict[int, Mapping[str, Any]] = {}
@@ -721,4 +719,3 @@ class MiniMaxH3UnsupportedConditioning:
             "MiniMaxH3UnsupportedConditioning 是旧工作流的迁移错误占位节点；"
             f"请删除它并连接新的 {destination} 节点。"
         )
-

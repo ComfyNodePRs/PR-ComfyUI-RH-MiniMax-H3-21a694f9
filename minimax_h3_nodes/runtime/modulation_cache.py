@@ -1,9 +1,12 @@
 """AdaLN 调制预计算缓存：采样前算完全部 timestep，推理只查表。"""
 from __future__ import annotations
+import logging
 from typing import Any, Sequence
 import torch
 from ..contracts import H3_AUDIO_REF_COND_TIMESTEP, H3_IMGVID_COND_TIMESTEP
 from .h3_settings import OPT_ADALN_CACHE_DEVICE
+
+LOGGER = logging.getLogger(__name__)
 
 def enumerate_modulation_timesteps(
     video_sigmas: Sequence[float],
@@ -23,7 +26,7 @@ class H3PrecomputeUnsupported(RuntimeError):
     """当前驻留模式下不能安全预计算（调用方应跳过而非失败）。"""
 
 def _comfy_managed(linear: torch.nn.Module) -> bool:
-    """Comfy ops Linear（INT8/lowvram）由 ModelPatcher 记账，禁止绕过它搬运/释放。"""
+    """Comfy ops Linear（INT8/lowvram）由 ModelPatcher 记账。"""
     return hasattr(linear, "comfy_cast_weights") or hasattr(linear, "prev_comfy_cast_weights")
 
 def _is_quantized(linear: torch.nn.Module) -> bool:
@@ -68,7 +71,14 @@ class H3ModulationCache:
     def bytes(self) -> int:
         return int(self.timesteps.nbytes + self.blocks.nbytes + self.final.nbytes)
 
-    def _rows(self, unique_timesteps: torch.Tensor) -> torch.Tensor:
+    def rows(self, unique_timesteps: torch.Tensor) -> torch.Tensor:
+        """Resolve cache rows once per DiT forward.
+
+        ``unique_timesteps`` normally lives on CUDA.  Converting it to a host
+        list synchronizes that device, so doing this in every one of the 50
+        blocks would serialize the hot path.  Callers should resolve once and
+        pass the result to ``block``/``final_layer``.
+        """
         try:
             rows = [
                 self.timestep_rows[round(float(t), 6)]
@@ -78,15 +88,28 @@ class H3ModulationCache:
             raise RuntimeError(f"AdaLN modulation cache 缺少 timestep {exc.args[0]}") from None
         return torch.tensor(rows, dtype=torch.long, device=self.blocks.device)
 
-    def block(self, layer: int, unique_timesteps: torch.Tensor, *, device: torch.device) -> tuple[torch.Tensor, ...]:
+    def block(
+        self,
+        layer: int,
+        unique_timesteps: torch.Tensor,
+        *,
+        device: torch.device,
+        rows: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, ...]:
         """返回与 AdalnProj.forward 相同的 6 元组，各 [U*3, H]。"""
-        rows = self._rows(unique_timesteps)
+        rows = self.rows(unique_timesteps) if rows is None else rows
         # [6, U, 3, H] -> 6 × [U*3, H]
         gathered = self.blocks[layer].index_select(1, rows).to(device, non_blocking=True)
         return tuple(y.reshape(-1, y.shape[-1]) for y in gathered.unbind(dim=0))
 
-    def final_layer(self, unique_timesteps: torch.Tensor, *, device: torch.device) -> tuple[torch.Tensor, ...]:
-        rows = self._rows(unique_timesteps)
+    def final_layer(
+        self,
+        unique_timesteps: torch.Tensor,
+        *,
+        device: torch.device,
+        rows: torch.Tensor | None = None,
+    ) -> tuple[torch.Tensor, ...]:
+        rows = self.rows(unique_timesteps) if rows is None else rows
         gathered = self.final.index_select(1, rows).to(device, non_blocking=True)  # [2,U,1,H]
         return tuple(y.reshape(-1, y.shape[-1]) for y in gathered.unbind(dim=0))
 
@@ -128,16 +151,19 @@ def precompute_dit_modulation(
     ts = torch.unique(ts, sorted=True)
     if ts.numel() == 0:
         raise ValueError("modulation timesteps 为空")
-    # INT8/lowvram 下 adaln_proj.linear 是 Comfy cast-weights Linear，权重生命周期
-    # 归 ModelPatcher；绕过它 .to()/清空 param.data 会破坏显存记账与 pinned buffer。
-    if any(_comfy_managed(b.adaln_proj.linear) for b in model.blocks):
-        detail = (
-            "adaLN 权重已量化，该优化已由量化取代，无额外损失"
-            if all(_is_quantized(b.adaln_proj.linear) for b in model.blocks)
-            else "adaLN 仍是高精度权重，这部分显存将全程驻留"
-        )
-        raise H3PrecomputeUnsupported(
-            f"DiT 由 Comfy ModelPatcher 管理（INT8/lowvram），跳过 AdaLN 预计算；{detail}"
+    # Comfy cast-weights Linear 可以正常执行预计算：它会通过自己的 forward
+    # 按需流式搬运权重。不能做的是对这些模块调用 .to() 或清空 Parameter，因为
+    # 那会绕过 ModelPatcher 的显存/固定内存记账。因此只关闭“释放权重”部分，仍然
+    # 保留把所有 timestep 合成大 batch 的收益（每层权重最多流式搬运一次）。
+    managed_linears = [b.adaln_proj.linear for b in model.blocks]
+    managed_linears.append(model.final_layer.adaln_proj.linear)
+    comfy_managed = any(_comfy_managed(linear) for linear in managed_linears)
+    effective_release_weights = bool(release_weights and not comfy_managed)
+    if release_weights and comfy_managed:
+        quantized = all(_is_quantized(linear) for linear in managed_linears)
+        LOGGER.info(
+            "AdaLN 由 Comfy ModelPatcher 管理：启用批量预计算但保留受管权重；quantized=%s",
+            quantized,
         )
     device = torch.device(compute_device or next(model.parameters()).device)
     store = torch.device(cache_device) if cache_device is not None else cache_device_from_setting(device)
@@ -150,22 +176,26 @@ def precompute_dit_modulation(
     block_mods: list[torch.Tensor] = []
     for block in model.blocks:
         proj = block.adaln_proj
-        proj.to(device)
+        managed = _comfy_managed(proj.linear)
+        if not managed:
+            proj.to(device)
         with torch.inference_mode():
             # [M, 3, 6, H] -> [6, M, 3, H]
             projected = proj.project(t_emb).permute(2, 0, 1, 3).contiguous()
         block_mods.append(projected.to(store, non_blocking=store.type == "cuda"))
-        if release_weights:
+        if effective_release_weights:
             _empty_linear(proj.linear)
             proj.to("cpu")
-        elif store.type == "cpu":
+        elif not managed and store.type == "cpu":
             proj.to("cpu")
     final_proj = model.final_layer.adaln_proj
-    final_proj.to(device)
+    final_managed = _comfy_managed(final_proj.linear)
+    if not final_managed:
+        final_proj.to(device)
     with torch.inference_mode():
         final = final_proj.project(t_emb.to(dtype=getattr(final_proj, "compute_dtype", t_emb.dtype)))
         final = final.permute(2, 0, 1, 3).contiguous().to(store, non_blocking=store.type == "cuda")
-    if release_weights:
+    if effective_release_weights:
         _empty_linear(final_proj.linear)
         final_proj.to("cpu")
         # time_embedder 也可释放
@@ -173,7 +203,7 @@ def precompute_dit_modulation(
             _empty_linear(mod)
         model.time_embedder.to("cpu")
         model._adaln_weights_released = True  # noqa: SLF001
-    else:
+    elif not final_managed:
         final_proj.to("cpu" if store.type == "cpu" else device)
     blocks = torch.stack(block_mods, dim=0)
     cache = H3ModulationCache(ts, blocks, final, frame_rate=frame_rate)

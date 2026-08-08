@@ -159,8 +159,10 @@ attention bounds, no per-layer CUDA→CPU sync), `OPT_PREPARED_STRUCTURE`
 target-row updates, no full-row clone), `OPT_ADALN_SEGMENT_BROADCAST`
 (segment-wise in-place adaLN broadcast instead of per-layer full-sequence
 `index_select`), `OPT_ADALN_PRECOMPUTE` / `OPT_ADALN_RELEASE_WEIGHTS`
-(precompute all schedule AdaLN rows once, then drop ~40% of DiT weights;
-cache placement via `OPT_ADALN_CACHE_DEVICE`: `auto`/`ram`/`vram`),
+(precompute all schedule AdaLN rows once; plain weights can then drop ~40% of
+the DiT, while INT8/low-VRAM keeps ModelPatcher-owned weights intact but still
+batches the per-step projections; cache placement via
+`OPT_ADALN_CACHE_DEVICE`: `auto`/`ram`/`vram`),
 `OPT_PREBUILT_TIMESTEPS` (contiguous sigma/timestep
 tensors), `OPT_DYNAMIC_ACTIVATION_RESERVE` (shape-aware
 activation reserve with `full`/`layerwise`/`partial`/`reject` tiers; sampler
@@ -170,7 +172,15 @@ Lifecycle/cache flags (all in `h3_settings.py`):
 - `OPT_RESIDENCY_LEASE` + `RESIDENCY_POLICY` (`safe`/`balanced`/`resident`):
   keep DiT warm after inference (`gpu-resident` / `layerwise-warm`) with TTL;
 - `OPT_ENCODE_CACHE`: LRU for text prompt, multimodal Qwen, and VAE condition rows (CPU, byte-capped);
+- the all-in-one nodes also cache complete static conditioning, so a seed-only
+  rerun skips Qwen and keyframe VAE work. `OPT_ALL_IN_ONE_COMPONENT_CACHE`
+  reuses internal Loader results; below 96 GiB host RAM it admits only VAE;
+- `OPT_TEXT_ENCODER_RESIDENCY`: cards with at least 64 GiB VRAM may park Qwen;
+  smaller cards offload immediately. Phase transitions use
+  `free_memory(required)` instead of globally flushing every Comfy model;
 - `OPT_VAE_RESIDENCY`: skip `soft_empty_cache` after VAE offload for faster reload;
+- `OPT_COMFY_NATIVE_PREFETCH`: INT8/VBAR DiT uses Comfy's native block prefetch
+  queue to overlap the next weight transfer with current-block compute;
 - `FORCE_ABSOLUTE_MODEL_ROOTS`: `True` forces absolute roots in the COMBO;
   the default `False` follows ComfyUI's directory-model convention and lists names
   relative to each search path (`MiniMax-H3`), resolving through the
