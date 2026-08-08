@@ -48,6 +48,11 @@ granular loaders plus `h3_model` for non-canonical weights. API-format
 examples: `examples/videogen_t2va_api.json`, `examples/videogen_v2a_api.json`,
 `examples/refgen_image_audio_api.json`.
 
+Both all-in-one nodes expose an advanced `attention_backend`: `auto` follows
+ComfyUI's configured optimized attention, `sdpa` pins PyTorch SDPA, and `sage`
+requires SageAttention explicitly. The choice is part of the internal DiT
+component cache key.
+
 The granular nodes below remain fully supported (display names carry a
 `(Legacy)` suffix) and are still the way to do fine-grained composition such
 as Frame Rate patching or latent stream surgery.
@@ -250,6 +255,13 @@ type**:
 - `... Dual VAE Loader (Direct)`: split into `video_vae_path` and
   `audio_vae_path`, selecting and loading the 24-channel video VAE and the
   32-channel audio VAE together.
+
+The unified `RunningHub MiniMax H3 Model Loader` also lists recognized LoRAs
+from `models/MiniMax-H3/*.safetensors` and exposes `lora_strength`. Separate
+PEFT Q/K/V adapters are mapped onto slices of this port's fused QKV weight and
+remain managed by ComfyUI ModelPatcher; the base checkpoint is not eagerly
+fused. Select `none` to disable the adapter. For the official Turbo 4-step
+adapter, set sampler `sigma_points` to `5` (four DiT evaluations).
 
 The selectors never silently switch between BF16 and INT8. Prefer weight
 filenames / logical names, for example:

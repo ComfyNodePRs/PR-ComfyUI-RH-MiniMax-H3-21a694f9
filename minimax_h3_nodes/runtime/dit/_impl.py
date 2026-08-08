@@ -36,7 +36,7 @@ Linear；FP32 层（patch/time/final）始终用原生 ``nn.Linear``。
 
 from __future__ import annotations
 from ..attention import (  # noqa: F401
-    normalize_cu_seqlens_bounds, sdpa_varlen_attention,
+    comfy_varlen_attention, normalize_cu_seqlens_bounds, sdpa_varlen_attention,
     _rms_norm, _rotate_half, _modulate_scale_shift, _modulate_gate, _silu_mul,
     _index_runs, _rope_cos_sin, _rope_cos_sin_cache, _rope_rotation_table,
     _apply_rope_cos_sin, _apply_rope,
@@ -643,10 +643,10 @@ class MiniMaxH3Attention(nn.Module):
         operations: Any | None = None,
     ) -> None:
         super().__init__()
-        if attention_backend not in {"auto", "sdpa"}:
+        if attention_backend not in {"auto", "sdpa", "sage"}:
             raise ValueError(
                 "The direct H3 port currently supports attention_backend "
-                "'auto' or 'sdpa'"
+                "'auto', 'sdpa', or 'sage'"
             )
         self.num_heads = config.num_attention_heads
         self.head_dim = config.attention_head_dim
@@ -730,10 +730,18 @@ class MiniMaxH3Attention(nn.Module):
             if rope_cache is not None:
                 query, key = _apply_rope_qk(query, key, rope_cache[0])
 
-        if self.attention_function is None:
+        if self.attention_function is None and self.attention_backend == "sdpa":
             output = sdpa_varlen_attention(
                 query, key, value,
                 cu_seqlens=cu_seqlens, softmax_scale=self.softmax_scale,
+                bounds=cu_seqlens_bounds,
+            )
+        elif self.attention_function is None:
+            output = comfy_varlen_attention(
+                query, key, value,
+                cu_seqlens=cu_seqlens,
+                softmax_scale=self.softmax_scale,
+                backend=self.attention_backend,
                 bounds=cu_seqlens_bounds,
             )
         else:

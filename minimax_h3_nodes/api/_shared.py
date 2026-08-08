@@ -79,6 +79,7 @@ from ..contracts import (
 from ..runtime.h3_settings import (
     ACCEL_MODE_CHOICES,
     ACCEL_OFF,
+    ATTENTION_BACKEND_CHOICES,
     AUDIO_VAE_DIRNAME,
     AUDIO_VAE_FILENAME,
     AUDIO_VAE_MODEL_NAME,
@@ -307,6 +308,27 @@ def _default_video_vae_model_name() -> str:
 
 def _default_audio_vae_model_name() -> str:
     return AUDIO_VAE_FILENAME
+
+
+def _h3_lora_choices() -> list[str]:
+    module = _runtime_module("components")
+    lister = getattr(module, "list_h3_lora_files", None)
+    if not callable(lister):
+        return ["none"]
+    try:
+        names = [Path(path).name for path in lister()]
+    except Exception:
+        names = []
+    return ["none", *dict.fromkeys(names)]
+
+
+def _resolve_h3_lora_selection(value: str) -> Path | None:
+    text = str(value or "none").strip()
+    if not text or text.lower() == "none":
+        return None
+    module = _runtime_module("components")
+    resolver = _find_callable(module, ("resolve_h3_lora_file",), "H3 LoRA")
+    return Path(resolver(text)).resolve()
 
 
 def _default_model_name(kind: str, partition: str = H3_T2VA_PARTITION) -> str:

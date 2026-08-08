@@ -367,3 +367,64 @@ def sdpa_varlen_attention(
         )
         output[start:stop] = attended.squeeze(0).transpose(0, 1)
     return output
+
+
+def comfy_varlen_attention(
+    query: torch.Tensor,
+    key: torch.Tensor,
+    value: torch.Tensor,
+    *,
+    cu_seqlens: torch.Tensor,
+    softmax_scale: float,
+    backend: str,
+    bounds: tuple[int, ...] | None = None,
+) -> torch.Tensor:
+    """Run packed attention through ComfyUI's selected or Sage backend.
+
+    ``auto`` follows ComfyUI's launch-time optimized-attention choice;
+    ``sage`` explicitly requests ComfyUI's SageAttention adapter. Documents in
+    a packed batch remain isolated by invoking the backend once per segment.
+    """
+
+    normalized = str(backend).strip().lower()
+    if normalized not in {"auto", "sage"}:
+        raise ValueError(f"Unsupported Comfy attention backend: {backend!r}")
+    try:
+        from comfy.ldm.modules import attention as comfy_attention
+    except ImportError as exc:
+        raise RuntimeError(
+            f"MiniMax H3 attention backend {normalized!r} requires ComfyUI"
+        ) from exc
+    if normalized == "sage":
+        if not bool(getattr(comfy_attention, "SAGE_ATTENTION_IS_AVAILABLE", False)):
+            raise RuntimeError(
+                "SageAttention was selected for MiniMax H3 but sageattention "
+                "is not installed in this ComfyUI environment"
+            )
+        attention_fn = comfy_attention.attention_sage
+    else:
+        attention_fn = comfy_attention.optimized_attention
+
+    rows = int(query.shape[0])
+    normalized_bounds = normalize_cu_seqlens_bounds(
+        bounds if bounds is not None else cu_seqlens, rows=rows
+    )
+    segments = [
+        (start, stop)
+        for start, stop in zip(normalized_bounds[:-1], normalized_bounds[1:])
+        if stop > start
+    ]
+    output = torch.empty_like(query)
+    heads = int(query.shape[1])
+    for start, stop in segments:
+        q = query[start:stop].transpose(0, 1).unsqueeze(0)
+        k = key[start:stop].transpose(0, 1).unsqueeze(0)
+        v = value[start:stop].transpose(0, 1).unsqueeze(0)
+        attended = attention_fn(
+            q, k, v, heads,
+            skip_reshape=True,
+            skip_output_reshape=True,
+            scale=float(softmax_scale),
+        )
+        output[start:stop] = attended.squeeze(0).transpose(0, 1)
+    return output

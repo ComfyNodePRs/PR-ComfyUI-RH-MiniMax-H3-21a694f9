@@ -120,6 +120,13 @@ class ReferenceCountTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
+    def test_attention_backend_schema_dependency_is_imported(self):
+        source = (
+            ROOT / "minimax_h3_nodes" / "api" / "all_in_one.py"
+        ).read_text(encoding="utf-8")
+        import_block = source.partition("from ..runtime.h3_settings import (")[2].partition(")")[0]
+        self.assertIn("ATTENTION_BACKEND_CHOICES", import_block)
+
     def test_registry_only_contains_nodes_when_comfy_present(self):
         """Locally (no ComfyUI) the V3 set is empty and nodes.py must not break."""
 

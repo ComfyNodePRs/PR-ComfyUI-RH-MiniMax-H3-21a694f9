@@ -44,6 +44,10 @@ pip install -r ComfyUI-RH-MiniMax-H3/requirements.txt
 `examples/videogen_t2va_api.json`、`examples/videogen_v2a_api.json`、
 `examples/refgen_image_audio_api.json`。
 
+两个一体化节点的高级参数均提供 `attention_backend`：`auto` 服从 ComfyUI
+本体启动配置，`sdpa` 固定使用 PyTorch SDPA，`sage` 强制使用 SageAttention
+（环境未安装时明确报错，不静默伪装成 Sage）。该选项进入内部 DiT 缓存键。
+
 下方分立节点全部保留（显示名带 `(Legacy)` 后缀），精细组合
 （Frame Rate 补丁、latent 拆流等）仍走分立节点。
 
@@ -226,6 +230,12 @@ tokenizer、`preprocessor_config.json` 仍然从 `model_root` 指向的分片 re
 - `... Qwen3-VL Loader (Direct)`：`text_encoder_path` 只列文本/多模态编码器；
 - `... Dual VAE Loader (Direct)`：拆成 `video_vae_path` 与 `audio_vae_path`
   两个下拉，一次性选择并加载 24 通道视频 VAE 和 32 通道音频 VAE。
+
+统一的 `RunningHub MiniMax H3 Model Loader` 还会在底部列出
+`models/MiniMax-H3/*.safetensors` 中识别到的 LoRA，并提供 `lora_strength`。
+H3 Turbo PEFT LoRA 的分离 Q/K/V 会映射到本插件融合 QKV 的三个切片，再交给
+ComfyUI ModelPatcher；不会把 1.3G adapter 提前融合进整套基础权重。`none` 为关闭。
+官方 Turbo 4-step LoRA 使用时，将采样器的 `sigma_points` 设为 `5`（即 4 次 DiT）。
 
 节点不会在 BF16 和 INT8 之间静默切换。请按模型名选择，例如：
 

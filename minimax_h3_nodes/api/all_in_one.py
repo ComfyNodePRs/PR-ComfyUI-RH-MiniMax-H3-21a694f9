@@ -40,6 +40,7 @@ from ..contracts import (
 from ..runtime.h3_settings import (
     ACCEL_MODE_CHOICES,
     ACCEL_OFF,
+    ATTENTION_BACKEND_CHOICES,
     CACHE_DIT_MC,
     CACHE_DIT_RDT_COOKBOOK,
     CACHE_DIT_WARMUP,
@@ -340,6 +341,17 @@ if io is not None:
                 optional=True, advanced=True,
                 tooltip="计算精度；auto 按权重侧车推断",
             ),
+            io.Combo.Input(
+                "attention_backend",
+                options=list(ATTENTION_BACKEND_CHOICES),
+                default="auto",
+                optional=True,
+                advanced=True,
+                tooltip=(
+                    "DiT 注意力：auto=服从 ComfyUI 本体，sdpa=PyTorch SDPA，"
+                    "sage=强制 SageAttention（未安装会明确报错）"
+                ),
+            ),
         ]
 
     def _model_links() -> list:
@@ -356,7 +368,10 @@ if io is not None:
         return [
             _ModelIO.Input(
                 "h3_model", optional=True,
-                tooltip="覆盖内部 DiT 加载（如 Loader→FrameRate 链）；留空按 model_root 自动加载",
+                tooltip=(
+                    "覆盖内部 DiT 加载（如 Loader→FrameRate 链）；留空按 model_root 自动加载。"
+                    "接入后由 Loader 决定 attention_backend，本节点同名选项不再改写外部模型"
+                ),
             ),
             _TextEncoderIO.Input(
                 "h3_text_encoder", optional=True,
@@ -498,7 +513,8 @@ if io is not None:
             cls, prompt, model_root, aspect_ratio, duration_seconds,
             seed, sigma_points, video_shift, audio_shift, sampler_mode, accel,
             width=0, height=0, allow_accel_with_res_multistep=False,
-            dtype="auto", first_frame=None, last_frame=None, source_video=None,
+            dtype="auto", attention_backend="auto",
+            first_frame=None, last_frame=None, source_video=None,
             sampler_config=None, h3_model=None,
             h3_text_encoder=None, h3_vae_bundle=None,
         ):
@@ -507,6 +523,7 @@ if io is not None:
 
             tel = H3Telemetry(enabled=True)
             dtype = "auto" if dtype is None else str(dtype)
+            attention_backend = str(attention_backend or "auto")
             frames_in = None
             keyframes = None
             with tel.stage("entry_target_prepare"):
@@ -558,13 +575,15 @@ if io is not None:
                     model = h3_model
                 elif mode == MODE_FL2VA:
                     model = _cached_component(
-                        "dit", f"merged|fl2va|{model_root}|{dtype}",
-                        lambda: MiniMaxH3ModelLoader().load(model_root, dtype)[0],
+                        "dit", f"merged|fl2va|{model_root}|{dtype}|{attention_backend}",
+                        lambda: MiniMaxH3ModelLoader().load(
+                            model_root, dtype, attention_backend=attention_backend)[0],
                     )
                 else:
                     model = _cached_component(
-                        "dit", f"direct|fl2va|{model_root}|{dtype}",
-                        lambda: MiniMaxH3DirectModelLoader().load(model_root, dtype)[0],
+                        "dit", f"direct|fl2va|{model_root}|{dtype}|{attention_backend}",
+                        lambda: MiniMaxH3DirectModelLoader().load(
+                            model_root, dtype, attention_backend=attention_backend)[0],
                     )
 
             if mode != MODE_FL2VA:
@@ -702,7 +721,7 @@ if io is not None:
             cls, prompt, model_root, aspect_ratio, duration_seconds,
             seed, sigma_points, video_shift, audio_shift, sampler_mode, accel,
             width=0, height=0, allow_accel_with_res_multistep=False,
-            dtype="auto", ref_image_size="match",
+            dtype="auto", attention_backend="auto", ref_image_size="match",
             images=None, videos=None, audios=None,
             sampler_config=None, h3_model=None,
             h3_text_encoder=None, h3_vae_bundle=None,
@@ -712,6 +731,7 @@ if io is not None:
 
             tel = H3Telemetry(enabled=True)
             dtype = "auto" if dtype is None else str(dtype)
+            attention_backend = str(attention_backend or "auto")
             with tel.stage("entry_target_prepare"):
                 image_list = _connected(images)
                 video_list = _connected(videos)
@@ -746,8 +766,9 @@ if io is not None:
 
             with tel.stage("entry_model_loader"):
                 model = h3_model or _cached_component(
-                    "dit", f"merged|ref2va|{model_root}|{dtype}",
-                    lambda: MiniMaxH3ModelLoader().load(model_root, dtype)[0],
+                    "dit", f"merged|ref2va|{model_root}|{dtype}|{attention_backend}",
+                    lambda: MiniMaxH3ModelLoader().load(
+                        model_root, dtype, attention_backend=attention_backend)[0],
                 )
             with tel.stage("entry_vae_loader"):
                 vae = h3_vae_bundle or _cached_component(

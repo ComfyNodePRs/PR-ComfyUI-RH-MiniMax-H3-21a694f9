@@ -143,6 +143,52 @@ def list_h3_weight_files(
     return out
 
 
+def list_h3_lora_files() -> list[Path]:
+    """List LoRA adapters stored beside the flat H3 weight files.
+
+    The H3 product layout intentionally keeps adapters in ``models/MiniMax-H3``
+    rather than ComfyUI's generic ``loras`` bucket.  Known base component
+    filenames are excluded; unknown safetensors (and explicitly named
+    LoRA/Turbo files) are offered without opening their potentially large
+    payload during object-info generation.
+    """
+
+    out: list[Path] = []
+    seen: set[str] = set()
+    for root in weights_root_paths():
+        try:
+            children = sorted(root.glob("*.safetensors"))
+        except OSError:
+            continue
+        for child in children:
+            classified = classify_weight_filename(child.name)
+            lowered = child.name.lower()
+            is_adapter = (
+                classified is not None
+                and classified[0] == UNKNOWN_COMPONENT_KIND
+            ) or "lora" in lowered or "turbo" in lowered
+            if not is_adapter or child.name in seen:
+                continue
+            seen.add(child.name)
+            out.append(child.resolve())
+    return out
+
+
+def resolve_h3_lora_file(value: str | Path) -> Path:
+    """Resolve one basename-only H3 LoRA selection inside managed roots."""
+
+    text = str(value or "").strip()
+    if not text or text.lower() == "none":
+        raise H3ComponentError("MiniMax H3 LoRA selection is empty")
+    selected = Path(text)
+    if selected.name != text or text in {".", ".."}:
+        raise H3ComponentError("MiniMax H3 LoRA must be selected by filename")
+    for candidate in list_h3_lora_files():
+        if candidate.name == text:
+            return candidate
+    raise H3ComponentError(f"MiniMax H3 LoRA file not found: {text}")
+
+
 def resolve_weight_file(
     name: str,
     kind: str,

@@ -124,6 +124,34 @@ def _load_dual_vae(
     return wrapper
 
 
+def _attach_selected_lora(
+    wrapper: dict,
+    lora: str = "none",
+    lora_strength: float = 1.0,
+) -> dict:
+    path = _resolve_h3_lora_selection(lora)
+    if path is None:
+        wrapper["lora"] = None
+        return wrapper
+    module = _runtime_module("lora_adapter")
+    apply_lora = _find_callable(module, ("apply_h3_lora",), "H3 LoRA")
+    patched_handle, metadata = apply_lora(
+        wrapper["handle"], path, strength=float(lora_strength)
+    )
+    wrapper["handle"] = patched_handle
+    wrapper["lora"] = metadata
+    wrapper["lora_path"] = str(path)
+    wrapper["lora_strength"] = float(lora_strength)
+    return wrapper
+
+
+def _validate_attention_backend(value: str) -> bool | str:
+    normalized = str(value or "auto").strip().lower()
+    if normalized not in ATTENTION_BACKEND_CHOICES:
+        return f"未知 attention_backend: {value!r}"
+    return True
+
+
 class MiniMaxH3DirectModelLoader:
     """Load the native H3 DiT without a server or Diffusers pipeline."""
 
@@ -142,6 +170,10 @@ class MiniMaxH3DirectModelLoader:
                     },
                 ),
                 "transformer_path": _component_dir_input("transformer", "DiT"),
+                "attention_backend": (
+                    list(ATTENTION_BACKEND_CHOICES),
+                    {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention"},
+                ),
             },
         }
 
@@ -155,8 +187,12 @@ class MiniMaxH3DirectModelLoader:
         cls,
         model_root="MiniMax-H3",
         transformer_path=None,
+        attention_backend="auto",
         **kwargs,
     ):
+        backend_check = _validate_attention_backend(attention_backend)
+        if backend_check is not True:
+            return backend_check
         if transformer_path is None:
             transformer_path = _default_dit_model_name(H3_T2VA_PARTITION)
         root_check = _validate_model_root_input(model_root=model_root, **kwargs)
@@ -169,6 +205,7 @@ class MiniMaxH3DirectModelLoader:
         model_root: str,
         dtype: str,
         transformer_path: str = "",
+        attention_backend: str = "auto",
     ):
         selector = transformer_path or _default_dit_model_name(H3_T2VA_PARTITION)
         component_dir = _selector_to_component_dirname(
@@ -211,6 +248,7 @@ class MiniMaxH3DirectModelLoader:
             offload_device="auto",
             transformer_path=str(selected_transformer),
             transformer_weights=_optional_path(transformer_weights),
+            attention_backend=str(attention_backend or "auto"),
         )
         if handle is None:
             raise RuntimeError("runtime.model_loader 返回了 None")
@@ -222,6 +260,7 @@ class MiniMaxH3DirectModelLoader:
                 "partition": H3_T2VA_PARTITION,
                 "task": H3_TASK_T2VA,
                 "dtype": dtype,
+                "attention_backend": str(attention_backend or "auto"),
                 "transformer_path": str(selected_transformer),
                 **_weights_field("transformer_weights_path", transformer_weights),
                 "release_metadata": release_info,
@@ -423,6 +462,10 @@ class _MiniMaxH3ExplicitModelLoader:
                 "transformer_path": _component_dir_input(
                     "transformer", "DiT", partition
                 ),
+                "attention_backend": (
+                    list(ATTENTION_BACKEND_CHOICES),
+                    {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention"},
+                ),
             }
         }
 
@@ -436,8 +479,12 @@ class _MiniMaxH3ExplicitModelLoader:
         cls,
         model_root="MiniMax-H3",
         transformer_path=None,
+        attention_backend="auto",
         **kwargs,
     ):
+        backend_check = _validate_attention_backend(attention_backend)
+        if backend_check is not True:
+            return backend_check
         if transformer_path is None:
             transformer_path = _default_dit_model_name(partition_for_task(cls.TASK))
         root_check = _validate_model_root_input(model_root=model_root, **kwargs)
@@ -450,6 +497,7 @@ class _MiniMaxH3ExplicitModelLoader:
         model_root: str,
         dtype: str,
         transformer_path: str = "",
+        attention_backend: str = "auto",
     ):
         task = normalize_task(self.TASK)
         partition_hint = partition_for_task(task)
@@ -487,6 +535,7 @@ class _MiniMaxH3ExplicitModelLoader:
             dtype=_runtime_dtype_name(dtype, allow_float32=False),
             device="auto",
             offload_device="auto",
+            attention_backend=str(attention_backend or "auto"),
         )
         if handle is None:
             raise RuntimeError("runtime.model_loader 返回了 None")
@@ -510,6 +559,7 @@ class _MiniMaxH3ExplicitModelLoader:
                 "task": task,
                 "tasks": _supported_tasks_for_release(release_info, partition),
                 "dtype": dtype,
+                "attention_backend": str(attention_backend or "auto"),
                 "transformer_path": str(selected_transformer),
                 **_weights_field("transformer_weights_path", transformer_weights),
                 "release_metadata": release_info,
@@ -874,24 +924,80 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
                     },
                 ),
                 "transformer_path": _merged_component_input("transformer", "DiT"),
+                "attention_backend": (
+                    list(ATTENTION_BACKEND_CHOICES),
+                    {
+                        "default": "auto",
+                        "tooltip": "auto=服从 ComfyUI 本体；sdpa=PyTorch SDPA；sage=强制 SageAttention",
+                    },
+                ),
+                "lora": (
+                    _h3_lora_choices(),
+                    {
+                        "default": "none",
+                        "tooltip": "从 models/MiniMax-H3 选择 H3 PEFT LoRA；none=关闭",
+                    },
+                ),
+                "lora_strength": (
+                    "FLOAT",
+                    {
+                        "default": 1.0,
+                        "min": 0.0,
+                        "max": 4.0,
+                        "step": 0.05,
+                        "tooltip": "LoRA 运行时强度；Turbo 4-step 推荐 1.0",
+                    },
+                ),
             }
         }
 
     @classmethod
-    def VALIDATE_INPUTS(cls, model_root="MiniMax-H3", transformer_path=None, **kwargs):
+    def VALIDATE_INPUTS(
+        cls,
+        model_root="MiniMax-H3",
+        transformer_path=None,
+        attention_backend="auto",
+        lora="none",
+        lora_strength=1.0,
+        **kwargs,
+    ):
         root_check = _validate_model_root_input(model_root=model_root, **kwargs)
         if root_check is not True:
             return root_check
+        backend_check = _validate_attention_backend(attention_backend)
+        if backend_check is not True:
+            return backend_check
+        try:
+            strength = float(lora_strength)
+        except (TypeError, ValueError):
+            return "lora_strength 必须是数字"
+        if not math.isfinite(strength) or strength < 0.0:
+            return "lora_strength 必须是有限且不小于 0 的数字"
+        if str(lora or "none").lower() != "none":
+            try:
+                _resolve_h3_lora_selection(str(lora))
+            except Exception as exc:
+                return str(exc)
         if transformer_path is None:
             return True
         return _validate_explicit_component_input(transformer_path, "DiT")
 
-    def load(self, model_root: str, dtype: str, transformer_path: str = ""):
+    def load(
+        self,
+        model_root: str,
+        dtype: str,
+        transformer_path: str = "",
+        attention_backend: str = "auto",
+        lora: str = "none",
+        lora_strength: float = 1.0,
+    ):
         partition = _partition_from_selector(transformer_path)
-        return _load_with_partition_fallback(
-            self, super().load, model_root, dtype, transformer_path,
+        result = _load_with_partition_fallback(
+            self, super().load, model_root, dtype, transformer_path, attention_backend,
             partition=partition,
         )
+        wrapper = dict(result[0])
+        return (_attach_selected_lora(wrapper, lora, lora_strength),)
 
 
 class MiniMaxH3TextEncoderLoader(

@@ -68,7 +68,10 @@
       "widgets_values": [
         "MiniMax-H3",
         "auto",
-        "MiniMax-H3-FL2VA-int8_convrot.safetensors"
+        "MiniMax-H3-FL2VA-int8_convrot.safetensors",
+        "auto",
+        "none",
+        1.0
       ],
       "title": "FL2VA DiT Loader"
     },
