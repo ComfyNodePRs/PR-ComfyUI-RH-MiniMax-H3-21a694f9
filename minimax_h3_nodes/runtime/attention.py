@@ -382,8 +382,9 @@ def comfy_varlen_attention(
     """Run packed attention through ComfyUI's selected or Sage backend.
 
     ``auto`` follows ComfyUI's launch-time optimized-attention choice;
-    ``sage`` explicitly requests ComfyUI's SageAttention adapter. Documents in
-    a packed batch remain isolated by invoking the backend once per segment.
+    ``sage`` uses H3's int64-safe NHD + FP8-V path on Ada/Blackwell and falls
+    back to ComfyUI's Sage adapter on other architectures. Documents in a
+    packed batch remain isolated by invoking the backend once per segment.
     """
 
     normalized = str(backend).strip().lower()
@@ -417,6 +418,23 @@ def comfy_varlen_attention(
     output = torch.empty_like(query)
     heads = int(query.shape[1])
     for start, stop in segments:
+        if (
+            normalized == "sage"
+            and query.is_cuda
+            and query.shape[-1] == 128
+            and torch.cuda.get_device_capability(query.device)
+            in {(8, 9), (12, 0), (12, 1)}
+        ):
+            from .sage_attention import sageattn_int64_nhd_fp8_v
+
+            attended = sageattn_int64_nhd_fp8_v(
+                query[start:stop].unsqueeze(0),
+                key[start:stop].unsqueeze(0),
+                value[start:stop].unsqueeze(0),
+                softmax_scale=float(softmax_scale),
+            )
+            output[start:stop] = attended.squeeze(0)
+            continue
         q = query[start:stop].transpose(0, 1).unsqueeze(0)
         k = key[start:stop].transpose(0, 1).unsqueeze(0)
         v = value[start:stop].transpose(0, 1).unsqueeze(0)

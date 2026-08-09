@@ -67,6 +67,76 @@ class H3AttentionBackendTests(unittest.TestCase):
                     backend="sage",
                 )
 
+    def test_explicit_sage_uses_int64_nhd_fp8_path_on_supported_cuda(self):
+        calls = []
+        attention = types.ModuleType("comfy.ldm.modules.attention")
+
+        def generic_sage(*args, **kwargs):
+            raise AssertionError("generic ComfyUI Sage path must not be used")
+
+        def h3_sage(q, k, v, *, softmax_scale):
+            calls.append((tuple(q.shape), tuple(q.stride()), softmax_scale))
+            return q
+
+        attention.optimized_attention = generic_sage
+        attention.attention_sage = generic_sage
+        attention.SAGE_ATTENTION_IS_AVAILABLE = True
+        query = torch.randn(5, 2, 128)
+        module_name = "minimax_h3_nodes.runtime.sage_attention"
+        sage_module = types.ModuleType(module_name)
+        sage_module.sageattn_int64_nhd_fp8_v = h3_sage
+        modules = _comfy_attention_modules(attention)
+        modules[module_name] = sage_module
+        with (
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(torch.Tensor, "is_cuda", new_callable=mock.PropertyMock) as is_cuda,
+            mock.patch("torch.cuda.get_device_capability", return_value=(8, 9)),
+        ):
+            is_cuda.return_value = True
+            output = comfy_varlen_attention(
+                query,
+                query,
+                query,
+                cu_seqlens=torch.tensor([0, 2, 5]),
+                softmax_scale=0.125,
+                backend="sage",
+            )
+
+        self.assertTrue(torch.equal(output, query))
+        self.assertEqual([call[0] for call in calls], [(1, 2, 2, 128), (1, 3, 2, 128)])
+        self.assertTrue(all(call[2] == 0.125 for call in calls))
+
+    def test_explicit_sage_falls_back_to_comfy_on_other_cuda_arch(self):
+        calls = []
+        attention = types.ModuleType("comfy.ldm.modules.attention")
+
+        def generic_sage(q, k, v, heads, **kwargs):
+            calls.append((tuple(q.shape), heads, kwargs))
+            return q
+
+        attention.optimized_attention = generic_sage
+        attention.attention_sage = generic_sage
+        attention.SAGE_ATTENTION_IS_AVAILABLE = True
+        query = torch.randn(3, 2, 128)
+        with (
+            mock.patch.dict(sys.modules, _comfy_attention_modules(attention)),
+            mock.patch.object(torch.Tensor, "is_cuda", new_callable=mock.PropertyMock) as is_cuda,
+            mock.patch("torch.cuda.get_device_capability", return_value=(8, 6)),
+        ):
+            is_cuda.return_value = True
+            output = comfy_varlen_attention(
+                query,
+                query,
+                query,
+                cu_seqlens=torch.tensor([0, 3]),
+                softmax_scale=0.125,
+                backend="sage",
+            )
+
+        self.assertTrue(torch.equal(output, query))
+        self.assertEqual(calls[0][0], (1, 2, 3, 128))
+        self.assertEqual(calls[0][1], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

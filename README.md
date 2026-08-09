@@ -51,7 +51,11 @@ examples: `examples/videogen_t2va_api.json`, `examples/videogen_v2a_api.json`,
 Both all-in-one nodes expose an advanced `attention_backend`: `auto` follows
 ComfyUI's configured optimized attention, `sdpa` pins PyTorch SDPA, and `sage`
 requires SageAttention explicitly. The choice is part of the internal DiT
-component cache key.
+cache key. On Ada (sm89) and Blackwell (sm120/sm121), the explicit `sage`
+backend keeps H3 Q/K/V in NHD layout, uses int64-safe per-thread Q/K address
+math on Ada (CUDA per-warp quantization on Blackwell), and quantizes V to FP8.
+This avoids long-sequence fused-QKV address overflow without depending on
+ComfyUI-KJNodes.
 
 The granular nodes below remain fully supported (display names carry a
 `(Legacy)` suffix) and are still the way to do fine-grained composition such
