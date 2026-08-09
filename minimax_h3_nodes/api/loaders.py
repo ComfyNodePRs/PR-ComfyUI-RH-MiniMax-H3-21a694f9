@@ -924,13 +924,6 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
                     },
                 ),
                 "transformer_path": _merged_component_input("transformer", "DiT"),
-                "attention_backend": (
-                    list(ATTENTION_BACKEND_CHOICES),
-                    {
-                        "default": "auto",
-                        "tooltip": "auto=服从 ComfyUI 本体；sdpa=PyTorch SDPA；sage=强制 SageAttention",
-                    },
-                ),
                 "lora": (
                     _h3_lora_choices(),
                     {

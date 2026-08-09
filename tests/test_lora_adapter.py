@@ -43,13 +43,11 @@ class _FakeHandle:
 
 
 class H3LoraTests(unittest.TestCase):
-    def test_unified_loader_exposes_backend_then_lora_at_the_bottom(self):
+    def test_unified_loader_hides_backend_and_keeps_lora_at_the_bottom(self):
         from minimax_h3_nodes.api.loaders import MiniMaxH3ModelLoader
 
         required = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
-        self.assertEqual(
-            required["attention_backend"][0], ["auto", "sdpa", "sage"]
-        )
+        self.assertNotIn("attention_backend", required)
         self.assertEqual(list(required)[-2:], ["lora", "lora_strength"])
         self.assertEqual(required["lora"][0][0], "none")
 

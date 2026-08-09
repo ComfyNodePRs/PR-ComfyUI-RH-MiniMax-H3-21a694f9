@@ -209,6 +209,26 @@ def _static_conditioning_key(
     )
 
 
+def _select_linked_model_attention_backend(
+    wrapper: Mapping[str, Any], backend: str
+) -> dict[str, Any]:
+    """Make the entry node's attention choice authoritative for linked DiTs."""
+
+    normalized = str(backend or "auto").strip().lower()
+    if normalized not in ATTENTION_BACKEND_CHOICES:
+        raise ValueError(f"未知 attention_backend: {backend!r}")
+    selected = dict(wrapper)
+    handle = selected.get("handle")
+    transformer = getattr(handle, "model", None)
+    modules = getattr(transformer, "modules", None)
+    if callable(modules):
+        for module in modules():
+            if hasattr(module, "attention_backend"):
+                module.attention_backend = normalized
+    selected["attention_backend"] = normalized
+    return selected
+
+
 try:  # ComfyUI runtime only; the local test environment has neither comfy nor torch
     from comfy_api.latest import io
 except ImportError:  # pragma: no cover - exercised in-container
@@ -370,7 +390,7 @@ if io is not None:
                 "h3_model", optional=True,
                 tooltip=(
                     "覆盖内部 DiT 加载（如 Loader→FrameRate 链）；留空按 model_root 自动加载。"
-                    "接入后由 Loader 决定 attention_backend，本节点同名选项不再改写外部模型"
+                    "接入后仍由本节点的 attention_backend 决定注意力实现"
                 ),
             ),
             _TextEncoderIO.Input(
@@ -572,7 +592,9 @@ if io is not None:
 
             with tel.stage("entry_model_loader"):
                 if h3_model is not None:
-                    model = h3_model
+                    model = _select_linked_model_attention_backend(
+                        h3_model, attention_backend
+                    )
                 elif mode == MODE_FL2VA:
                     model = _cached_component(
                         "dit", f"merged|fl2va|{model_root}|{dtype}|{attention_backend}",
@@ -765,11 +787,16 @@ if io is not None:
             static_cache_hit = isinstance(cached_conditioning, Mapping)
 
             with tel.stage("entry_model_loader"):
-                model = h3_model or _cached_component(
-                    "dit", f"merged|ref2va|{model_root}|{dtype}|{attention_backend}",
-                    lambda: MiniMaxH3ModelLoader().load(
-                        model_root, dtype, attention_backend=attention_backend)[0],
-                )
+                if h3_model is not None:
+                    model = _select_linked_model_attention_backend(
+                        h3_model, attention_backend
+                    )
+                else:
+                    model = _cached_component(
+                        "dit", f"merged|ref2va|{model_root}|{dtype}|{attention_backend}",
+                        lambda: MiniMaxH3ModelLoader().load(
+                            model_root, dtype, attention_backend=attention_backend)[0],
+                    )
             with tel.stage("entry_vae_loader"):
                 vae = h3_vae_bundle or _cached_component(
                     "vae", f"merged|ref2va|{model_root}",

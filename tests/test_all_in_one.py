@@ -127,6 +127,28 @@ class RegistrationTests(unittest.TestCase):
         import_block = source.partition("from ..runtime.h3_settings import (")[2].partition(")")[0]
         self.assertIn("ATTENTION_BACKEND_CHOICES", import_block)
 
+    def test_linked_model_uses_entry_node_attention_backend(self):
+        from minimax_h3_nodes.api.all_in_one import (
+            _select_linked_model_attention_backend,
+        )
+
+        class Attention:
+            attention_backend = "auto"
+
+        attention = Attention()
+
+        class Model:
+            def modules(self):
+                return [self, attention]
+
+        handle = type("Handle", (), {"model": Model()})()
+        original = {"handle": handle, "attention_backend": "auto"}
+        selected = _select_linked_model_attention_backend(original, "sage")
+
+        self.assertEqual(selected["attention_backend"], "sage")
+        self.assertEqual(attention.attention_backend, "sage")
+        self.assertEqual(original["attention_backend"], "auto")
+
     def test_registry_only_contains_nodes_when_comfy_present(self):
         """Locally (no ComfyUI) the V3 set is empty and nodes.py must not break."""
 
