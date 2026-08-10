@@ -171,6 +171,8 @@ class MiniMaxH3DirectModelLoader:
                     },
                 ),
                 "transformer_path": _component_dir_input("transformer", "DiT"),
+            },
+            "optional": {
                 "attention_backend": (
                     list(ATTENTION_BACKEND_CHOICES),
                     {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention"},
@@ -463,6 +465,8 @@ class _MiniMaxH3ExplicitModelLoader:
                 "transformer_path": _component_dir_input(
                     "transformer", "DiT", partition
                 ),
+            },
+            "optional": {
                 "attention_backend": (
                     list(ATTENTION_BACKEND_CHOICES),
                     {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention"},

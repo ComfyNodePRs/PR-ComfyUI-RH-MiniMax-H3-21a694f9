@@ -86,6 +86,26 @@ class NodeV2StaticTests(unittest.TestCase):
         self.assertTrue(expected <= registered)
         self.assertTrue(expected <= displayed)
 
+    def test_legacy_model_loaders_accept_saved_prompts_without_attention_backend(self):
+        from minimax_h3_nodes.api.loaders import (
+            MiniMaxH3DirectModelLoader,
+            MiniMaxH3FL2VAModelLoader,
+            MiniMaxH3Ref2VAModelLoader,
+        )
+
+        for loader in (
+            MiniMaxH3DirectModelLoader,
+            MiniMaxH3FL2VAModelLoader,
+            MiniMaxH3Ref2VAModelLoader,
+        ):
+            schema = loader.INPUT_TYPES()
+            with self.subTest(loader=loader.__name__):
+                self.assertNotIn("attention_backend", schema["required"])
+                self.assertEqual(
+                    schema["optional"]["attention_backend"][1]["default"],
+                    "auto",
+                )
+
     def test_reference_boundaries_use_standard_comfy_media_types(self):
         requirements = {
             "MiniMaxH3FL2VAFirstFrameCondition": {"IMAGE"},
