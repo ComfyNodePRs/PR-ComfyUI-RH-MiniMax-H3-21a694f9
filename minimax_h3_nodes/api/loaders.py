@@ -1,6 +1,7 @@
 """Loader 节点。"""
 from __future__ import annotations
 from ._shared import *  # noqa: F403
+from ..runtime.h3_settings import CONVERTED_MODEL_NAME
 
 
 def _validate_dual_vae_inputs(video_vae_path, audio_vae_path):
@@ -834,6 +835,34 @@ def _merged_component_input(prefix: str, label: str):
     return (choices, spec)
 
 
+def _int8_dit_input():
+    """The public DiT selector: exactly the two converted partition weights."""
+
+    choices = [
+        int8_dit_filename("FL2VA"),
+        int8_dit_filename("Ref2VA"),
+    ]
+    return (
+        choices,
+        {
+            "default": choices[0],
+            "tooltip": "选择 FL2VA 或 Ref2VA 的 INT8 ConvRot DiT 权重。",
+        },
+    )
+
+
+def _converted_component_input(filename: str, label: str):
+    """A plain one-choice combo for a component in the converted bundle."""
+
+    return (
+        [filename],
+        {
+            "default": filename,
+            "tooltip": f"使用转换模型包中的 {label} 权重。",
+        },
+    )
+
+
 def _load_with_partition_fallback(loader, bound_load, *args, partition=None):
     """Run ``bound_load`` under ``partition``, or try each until one resolves.
 
@@ -912,23 +941,19 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model_root": _model_root_input(),
-                "dtype": (
-                    ["auto", "bfloat16", "float16"],
-                    {
-                        "default": "auto",
-                        "tooltip": (
-                            "auto/bfloat16 推荐；runtime 保留 H3 指定的 fp32 层。"
-                            "选目录形式的权重可加载 BF16 原始分片。"
-                        ),
-                    },
-                ),
-                "transformer_path": _merged_component_input("transformer", "DiT"),
-                "lora": (
+                "transformer_path": _int8_dit_input(),
+                # RH's frontend treats a combo whose *internal* name contains
+                # "lora" as a model-centre picker.  Keep the user-facing label
+                # while using a neutral key so this stays a normal dropdown.
+                "adapter": (
                     _h3_lora_choices(),
                     {
                         "default": "none",
-                        "tooltip": "从 models/MiniMax-H3 选择 H3 PEFT LoRA；none=关闭",
+                        "display_name": "lora",
+                        "tooltip": (
+                            "从 models/MiniMax-H3-INT8-CONVROT（兼容 "
+                            "models/MiniMax-H3）选择 H3 PEFT LoRA；none=关闭"
+                        ),
                     },
                 ),
                 "lora_strength": (
@@ -947,11 +972,12 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
     @classmethod
     def VALIDATE_INPUTS(
         cls,
-        model_root="MiniMax-H3",
+        model_root=CONVERTED_MODEL_NAME,
         transformer_path=None,
         attention_backend="auto",
-        lora="none",
+        adapter="none",
         lora_strength=1.0,
+        lora=None,
         **kwargs,
     ):
         root_check = _validate_model_root_input(model_root=model_root, **kwargs)
@@ -966,9 +992,10 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
             return "lora_strength 必须是数字"
         if not math.isfinite(strength) or strength < 0.0:
             return "lora_strength 必须是有限且不小于 0 的数字"
-        if str(lora or "none").lower() != "none":
+        selected_adapter = adapter if lora is None else lora
+        if str(selected_adapter or "none").lower() != "none":
             try:
-                _resolve_h3_lora_selection(str(lora))
+                _resolve_h3_lora_selection(str(selected_adapter))
             except Exception as exc:
                 return str(exc)
         if transformer_path is None:
@@ -977,12 +1004,13 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
 
     def load(
         self,
-        model_root: str,
-        dtype: str,
+        model_root: str = CONVERTED_MODEL_NAME,
+        dtype: str = "auto",
         transformer_path: str = "",
         attention_backend: str = "auto",
-        lora: str = "none",
+        adapter: str = "none",
         lora_strength: float = 1.0,
+        lora: str | None = None,
     ):
         partition = _partition_from_selector(transformer_path)
         result = _load_with_partition_fallback(
@@ -990,7 +1018,8 @@ class MiniMaxH3ModelLoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitModelL
             partition=partition,
         )
         wrapper = dict(result[0])
-        return (_attach_selected_lora(wrapper, lora, lora_strength),)
+        selected_adapter = adapter if lora is None else lora
+        return (_attach_selected_lora(wrapper, selected_adapter, lora_strength),)
 
 
 class MiniMaxH3TextEncoderLoader(
@@ -1009,18 +1038,14 @@ class MiniMaxH3TextEncoderLoader(
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model_root": _model_root_input(),
-                "dtype": (
-                    ["auto", "bfloat16", "float16", "float32"],
-                    {"default": "auto"},
-                ),
-                "text_encoder_path": _merged_component_input(
-                    "text_encoder", "文本编码器"
+                "text_encoder_path": _converted_component_input(
+                    INT8_TE_FILENAME, "Qwen3-VL INT8 ConvRot"
                 ),
             }
         }
 
-    def load(self, model_root: str, dtype: str, text_encoder_path: str = "",
+    def load(self, model_root: str = CONVERTED_MODEL_NAME, dtype: str = "auto",
+             text_encoder_path: str = "",
              partition: str | None = None):
         return _load_with_partition_fallback(
             self, super().load, model_root, dtype, text_encoder_path,
@@ -1039,19 +1064,18 @@ class MiniMaxH3VAELoader(_MergedPartitionLoaderMixin, _MiniMaxH3ExplicitVAELoade
     def INPUT_TYPES(cls):
         return {
             "required": {
-                "model_root": _model_root_input(),
-                "video_vae_path": _merged_component_input(
-                    VIDEO_VAE_DIRNAME, _COMPONENT_KIND_LABELS[VIDEO_VAE_DIRNAME]
+                "video_vae_path": _converted_component_input(
+                    VIDEO_VAE_FILENAME, _COMPONENT_KIND_LABELS[VIDEO_VAE_DIRNAME]
                 ),
-                "audio_vae_path": _merged_component_input(
-                    AUDIO_VAE_DIRNAME, _COMPONENT_KIND_LABELS[AUDIO_VAE_DIRNAME]
+                "audio_vae_path": _converted_component_input(
+                    AUDIO_VAE_FILENAME, _COMPONENT_KIND_LABELS[AUDIO_VAE_DIRNAME]
                 ),
             }
         }
 
     def load(
         self,
-        model_root: str,
+        model_root: str = CONVERTED_MODEL_NAME,
         video_vae_path: str = "",
         audio_vae_path: str = "",
         partition: str | None = None,

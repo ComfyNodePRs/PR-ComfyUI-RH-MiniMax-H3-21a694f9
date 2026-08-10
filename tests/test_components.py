@@ -98,6 +98,129 @@ def _resolver_candidates(models_dir: Path, roots: list[Path]):
 
 
 class ComponentTests(unittest.TestCase):
+    def test_int8_convrot_named_root_is_discovered_and_alias_resolves(self):
+        from minimax_h3_nodes.runtime.components import (
+            list_h3_lora_files,
+            list_h3_model_root_paths,
+            list_h3_weight_files,
+        )
+
+        with tempfile.TemporaryDirectory() as raw:
+            models_dir = Path(raw) / "models"
+            target = models_dir / "MiniMax-H3-INT8-CONVROT"
+            (target / "FL2VA" / "transformer").mkdir(parents=True)
+            _write_json(target / "FL2VA" / "transformer" / "config.json", {})
+            weight = target / "MiniMax-H3-FL2VA-int8_convrot.safetensors"
+            weight.write_bytes(b"weights")
+            turbo = target / "minimax_h3_fl2v_turbo_4step_v0.1.safetensors"
+            turbo.write_bytes(b"lora")
+
+            fake_fp = mock.Mock()
+            fake_fp.models_dir = str(models_dir)
+            fake_fp.get_folder_paths.return_value = []
+            with mock.patch.dict("sys.modules", {"folder_paths": fake_fp}):
+                self.assertIn(target.resolve(), list_h3_model_root_paths())
+                self.assertIn(weight.resolve(), list_h3_weight_files("transformer"))
+                self.assertIn(turbo.resolve(), list_h3_lora_files())
+                self.assertEqual(
+                    model_root_path("MiniMax-H3-INT8-CONVROT"),
+                    target.resolve(),
+                )
+                self.assertEqual(model_root_path("MiniMax-H3"), target.resolve())
+                self.assertEqual(
+                    model_root_path(
+                        "MiniMax-H3",
+                        partition="fl2va",
+                        required_component="transformer",
+                        required_files=("config.json",),
+                    ),
+                    target.resolve(),
+                )
+                self.assertIn(
+                    "MiniMax-H3-INT8-CONVROT",
+                    list_h3_model_roots(),
+                )
+
+    def test_self_contained_flat_weight_root_is_discovered_as_model_root(self):
+        from minimax_h3_nodes.runtime.components import list_h3_model_root_paths
+
+        with tempfile.TemporaryDirectory() as raw:
+            models_dir = Path(raw) / "models"
+            target = models_dir / "MiniMax-H3"
+            (target / "FL2VA" / "transformer").mkdir(parents=True)
+            _write_json(target / "FL2VA" / "transformer" / "config.json", {})
+            (target / "MiniMax-H3-FL2VA-int8_convrot.safetensors").write_bytes(
+                b"weights"
+            )
+
+            fake_fp = mock.Mock()
+            fake_fp.models_dir = str(models_dir)
+            fake_fp.get_folder_paths.return_value = []
+            with mock.patch.dict("sys.modules", {"folder_paths": fake_fp}):
+                roots = list_h3_model_root_paths()
+                self.assertIn(target.resolve(), roots)
+                self.assertEqual(model_root_path("MiniMax-H3"), target.resolve())
+
+    def test_weights_only_flat_root_is_not_a_model_root(self):
+        from minimax_h3_nodes.runtime.components import list_h3_model_root_paths
+
+        with tempfile.TemporaryDirectory() as raw:
+            models_dir = Path(raw) / "models"
+            target = models_dir / "MiniMax-H3"
+            target.mkdir(parents=True)
+            (target / "MiniMax-H3-FL2VA-int8_convrot.safetensors").write_bytes(
+                b"weights"
+            )
+
+            fake_fp = mock.Mock()
+            fake_fp.models_dir = str(models_dir)
+            fake_fp.get_folder_paths.return_value = []
+            with mock.patch.dict("sys.modules", {"folder_paths": fake_fp}):
+                self.assertNotIn(target.resolve(), list_h3_model_root_paths())
+
+    def test_self_contained_converted_root_is_preferred_over_sharded_release(self):
+        from minimax_h3_nodes.runtime.components import list_h3_model_root_paths
+
+        with tempfile.TemporaryDirectory() as raw:
+            models_dir = Path(raw) / "models"
+            converted = models_dir / "MiniMax-H3"
+            sharded = models_dir / "diffusers" / "MiniMax-H3"
+
+            for root in (converted, sharded):
+                for component in (
+                    "transformer",
+                    "text_encoder",
+                    "video_vae",
+                    "audio_vae",
+                ):
+                    (root / "FL2VA" / component).mkdir(parents=True)
+                    _write_json(
+                        root / "FL2VA" / component / "config.json",
+                        {},
+                    )
+
+            for component in (
+                "transformer_int8_convrot",
+                "text_encoder_int8_convrot",
+            ):
+                (sharded / "FL2VA" / component).mkdir()
+                _write_json(sharded / "FL2VA" / component / "config.json", {})
+
+            for filename in (
+                "MiniMax-H3-FL2VA-int8_convrot.safetensors",
+                "qwen3-vl-32b-int8_convrot.safetensors",
+                "MiniMax-H3-video_vae.safetensors",
+                "MiniMax-H3-audio_vae.safetensors",
+            ):
+                (converted / filename).write_bytes(b"weights")
+
+            fake_fp = mock.Mock()
+            fake_fp.models_dir = str(models_dir)
+            fake_fp.get_folder_paths.return_value = [str(models_dir / "diffusers")]
+            with mock.patch.dict("sys.modules", {"folder_paths": fake_fp}):
+                roots = list_h3_model_root_paths()
+                self.assertEqual(roots[0], converted.resolve())
+
     def test_model_root_resolves_under_diffusers_alias(self):
         from unittest import mock
 

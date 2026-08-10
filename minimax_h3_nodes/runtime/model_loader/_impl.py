@@ -1276,7 +1276,7 @@ def load_h3_model(
     """Construct on meta and stream H3 DiT shards to the offload device.
 
     自动识别 BF16 与 int8_convrot（``.comfy_quant`` / ``.weight_scale``）checkpoint。
-    ``transformer_weights`` 指向 ``models/MiniMax-H3`` 下的扁平单文件权重：结构与
+    ``transformer_weights`` 指向转换模型根下的扁平单文件权重：结构与
     配置仍从 ``transformer_path`` 组件目录读取，只有张量来自该文件。
     """
 

@@ -402,7 +402,7 @@ def _explicit_weight_files(
 ) -> list[Path]:
     """Validate caller-supplied checkpoint files for one VAE component.
 
-    These come from the flat ``models/MiniMax-H3`` weights root and therefore
+    These come from either supported flat converted weights root and therefore
     live outside the release component directory; only existence is enforced
     here, the filename type gate runs in the node layer.
     """
@@ -1445,7 +1445,7 @@ def load_video_vae(
     """Load the released visual VAE directly into this ComfyUI process.
 
     ``weight_files`` overrides checkpoint discovery with an explicit file, which
-    is how the flat ``models/MiniMax-H3`` weights root is consumed: the config
+    is how a flat converted weights root is consumed: the config
     still comes from the release component directory.
     """
 

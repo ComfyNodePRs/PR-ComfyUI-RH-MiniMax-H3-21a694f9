@@ -6,10 +6,39 @@ __pycache__/
 dist/
 build/
 test_outputs/
+venv/
+.venv/
 
 *.pyc
 *.pyo
+
+# Sensitive and local configuration
+config.json
+rh_config.json
 .env
+*.pem
+*.key
+sync.sh
+deploy.sh
+cptorh*.sh
+
+# Model weights and generated media
+*.pth
+*.ckpt
+*.safetensors
+*.bin
+models/
+weights/
+save_audio/
+
+# Frontend dependencies, editors, and OS metadata
+node_modules/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
 
 # Windows 下载附带的备用数据流，提交后会让 Windows 端 git clone 直接失败
 *Zone.Identifier

@@ -1986,7 +1986,7 @@ _H3_COMPONENT_RELATED_PATH_FIELDS = MappingProxyType(
     }
 )
 
-# 扁平单文件权重住在 models/MiniMax-H3 下，配置来自 release 根，因此这些路径
+# 扁平单文件权重住在 MiniMax-H3-INT8-CONVROT（兼容 MiniMax-H3）下，配置来自 release 根，因此这些路径
 # 必然落在 model_root 之外：豁免包含性检查，但仍逐字折进 component fingerprint，
 # 换掉权重就会立刻失配。
 _H3_COMPONENT_EXTERNAL_PATH_FIELDS = MappingProxyType(

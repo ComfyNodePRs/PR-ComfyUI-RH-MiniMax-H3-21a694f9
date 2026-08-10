@@ -274,7 +274,7 @@ def _weight_file_choices(
     kind: str,
     partition: str = H3_T2VA_PARTITION,
 ) -> list[Path]:
-    """Flat single-file weights of one kind below ``models/MiniMax-H3``."""
+    """Flat weights below either supported MiniMax-H3 converted root."""
 
     module = _runtime_module("components")
     lister = getattr(module, "list_h3_weight_files", None)
@@ -727,8 +727,9 @@ def _component_model_choices(
     """List selectable model names of one kind; never expose an auto mode.
 
     Two sources feed one dropdown: flat single-file weights below
-    ``models/MiniMax-H3`` (classified by filename) and sharded release
-    components below ``models/diffusers/...`` (classified by their config).
+    ``models/MiniMax-H3-INT8-CONVROT`` or legacy ``models/MiniMax-H3``
+    (classified by filename), and sharded release components below
+    ``models/diffusers/...`` (classified by their config).
     """
 
     kind = _normalized_kind(prefix)
@@ -810,7 +811,8 @@ def _model_root_input(partition: str | None = None):
         _model_root_choices(),
         {
             "tooltip": (
-                "选择 MiniMax-H3 权重根目录：专属根 models/MiniMax-H3"
+                "选择 MiniMax-H3 权重根目录：专属根 "
+                "models/MiniMax-H3-INT8-CONVROT（兼容 models/MiniMax-H3）"
                 "（<类型>/<分区>/<模型>，放量化与合并产物），或 models/diffusers "
                 f"下的官方 release 根（含 FL2VA/Ref2VA 分片子目录）{partition_hint}。"
                 "三个组件必须来自同一个根。"
@@ -1224,7 +1226,7 @@ def _require_parameter(function, name: str, label: str) -> None:
     if name not in signature.parameters:
         raise RuntimeError(
             f"当前 runtime 的 {label} loader 不支持 {name}，无法加载 "
-            "models/MiniMax-H3 下的单文件权重；请更新 custom node 的 runtime 代码"
+            "MiniMax-H3 转换目录下的单文件权重；请更新 custom node 的 runtime 代码"
         )
 
 

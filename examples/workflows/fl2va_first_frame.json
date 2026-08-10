@@ -11,7 +11,7 @@
       ],
       "size": [
         380,
-        178
+        126
       ],
       "flags": {},
       "order": 0,
@@ -31,8 +31,6 @@
         "Node name for S&R": "RHMiniMaxH3TextEncoderLoader"
       },
       "widgets_values": [
-        "MiniMax-H3",
-        "auto",
         "qwen3-vl-32b-int8_convrot.safetensors"
       ],
       "title": "FL2VA Qwen3-VL Loader"
@@ -66,8 +64,6 @@
         "Node name for S&R": "RHMiniMaxH3ModelLoader"
       },
       "widgets_values": [
-        "MiniMax-H3",
-        "auto",
         "MiniMax-H3-FL2VA-int8_convrot.safetensors",
         "none",
         1.0
@@ -83,7 +79,7 @@
       ],
       "size": [
         380,
-        178
+        152
       ],
       "flags": {},
       "order": 2,
@@ -104,7 +100,6 @@
         "Node name for S&R": "RHMiniMaxH3VAELoader"
       },
       "widgets_values": [
-        "MiniMax-H3",
         "MiniMax-H3-video_vae.safetensors",
         "MiniMax-H3-audio_vae.safetensors"
       ],
@@ -236,9 +231,9 @@
       },
       "widgets_values": [
         "16:9",
-        15.0,
-        1024,
-        576
+        5.0,
+        832,
+        480
       ]
     },
     {
@@ -340,7 +335,7 @@
       ],
       "size": [
         380,
-        386
+        438
       ],
       "flags": {},
       "order": 8,
@@ -364,8 +359,7 @@
         {
           "name": "sampler_config",
           "type": "MINIMAX_H3_SAMPLER_CONFIG",
-          "link": null,
-          "shape": 7
+          "link": null
         }
       ],
       "outputs": [
@@ -384,7 +378,7 @@
       "widgets_values": [
         42,
         "fixed",
-        21,
+        50,
         12.0,
         3.0,
         "off",
@@ -393,7 +387,7 @@
         2,
         4,
         4,
-        "res_multistep",
+        "euler",
         false
       ],
       "title": "Dual Sigma Sampler"

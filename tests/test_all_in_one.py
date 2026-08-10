@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 from minimax_h3_nodes.api.all_in_one import (
+    ALL_IN_ONE_DEFAULT_ADAPTER,
     ALL_IN_ONE_NODES,
     MAX_REF_AUDIOS,
     MAX_REF_IMAGES,
@@ -11,8 +12,11 @@ from minimax_h3_nodes.api.all_in_one import (
     MODE_FL2VA,
     MODE_T2VA,
     MODE_V2A,
+    REF_GEN_DEFAULT_DIT,
+    VIDEO_GEN_DEFAULT_DIT,
     auto_v2a_duration_seconds,
     derive_video_gen_mode,
+    floor_dimension_to_32,
     _runtime_fingerprint,
     _static_conditioning_key,
     validate_reference_counts,
@@ -77,6 +81,32 @@ class AutoV2ADurationTests(unittest.TestCase):
             auto_v2a_duration_seconds(106)
 
 
+class DimensionAlignmentTests(unittest.TestCase):
+    def test_zero_keeps_auto_size(self):
+        self.assertEqual(floor_dimension_to_32(0), 0)
+        self.assertEqual(floor_dimension_to_32(None), 0)
+
+    def test_explicit_dimensions_floor_to_32(self):
+        cases = {
+            31: 0,
+            32: 32,
+            33: 32,
+            831: 800,
+            832: 832,
+            863: 832,
+        }
+        for value, expected in cases.items():
+            with self.subTest(value=value):
+                self.assertEqual(floor_dimension_to_32(value), expected)
+
+    def test_both_public_nodes_normalize_before_target_build(self):
+        source = (
+            ROOT / "minimax_h3_nodes" / "api" / "all_in_one.py"
+        ).read_text(encoding="utf-8")
+        self.assertEqual(source.count("width = floor_dimension_to_32(width)"), 2)
+        self.assertEqual(source.count("height = floor_dimension_to_32(height)"), 2)
+
+
 class ReferenceCountTests(unittest.TestCase):
     def _ok(self, **kwargs):
         defaults = dict(image_count=1, video_count=0, audio_count=0,
@@ -120,6 +150,45 @@ class ReferenceCountTests(unittest.TestCase):
 
 
 class RegistrationTests(unittest.TestCase):
+    def test_unconnected_model_inputs_use_fixed_partition_defaults(self):
+        self.assertEqual(
+            VIDEO_GEN_DEFAULT_DIT,
+            "MiniMax-H3-FL2VA-int8_convrot.safetensors",
+        )
+        self.assertEqual(
+            REF_GEN_DEFAULT_DIT,
+            "MiniMax-H3-Ref2VA-int8_convrot.safetensors",
+        )
+        self.assertEqual(ALL_IN_ONE_DEFAULT_ADAPTER, "none")
+
+        source = (
+            ROOT / "minimax_h3_nodes" / "api" / "all_in_one.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("transformer_path=VIDEO_GEN_DEFAULT_DIT", source)
+        self.assertIn("transformer_path=REF_GEN_DEFAULT_DIT", source)
+        self.assertEqual(source.count("adapter=ALL_IN_ONE_DEFAULT_ADAPTER"), 2)
+        self.assertGreaterEqual(source.count("text_encoder_path=INT8_TE_FILENAME"), 3)
+        self.assertGreaterEqual(source.count("video_vae_path=VIDEO_VAE_FILENAME"), 3)
+        self.assertGreaterEqual(source.count("audio_vae_path=AUDIO_VAE_FILENAME"), 3)
+
+    def test_public_generation_widgets_are_compact(self):
+        source = (
+            ROOT / "minimax_h3_nodes" / "api" / "all_in_one.py"
+        ).read_text(encoding="utf-8")
+        widgets = source.partition("def _common_widgets")[2].partition(
+            "def _model_links()"
+        )[0]
+
+        self.assertNotIn('"model_root"', widgets)
+        self.assertNotIn('"dtype"', widgets)
+        self.assertNotIn('"sigma_points"', widgets)
+        self.assertIn('"steps"', widgets)
+        order = [
+            widgets.index(f'"{name}"')
+            for name in ("aspect_ratio", "width", "height", "duration_seconds")
+        ]
+        self.assertEqual(order, sorted(order))
+
     def test_attention_backend_schema_dependency_is_imported(self):
         source = (
             ROOT / "minimax_h3_nodes" / "api" / "all_in_one.py"
@@ -159,20 +228,31 @@ class RegistrationTests(unittest.TestCase):
 
         if not ALL_IN_ONE_NODES:
             self.assertNotIn("RHMiniMaxH3VideoGen", NODE_CLASS_MAPPINGS)
-            self.assertFalse(
-                any(name.endswith("(Legacy)")
-                    for name in NODE_DISPLAY_NAME_MAPPINGS.values())
-            )
+            for node_id, name in NODE_DISPLAY_NAME_MAPPINGS.items():
+                if node_id in {
+                    "RHMiniMaxH3ModelLoader",
+                    "RHMiniMaxH3TextEncoderLoader",
+                    "RHMiniMaxH3VAELoader",
+                }:
+                    self.assertFalse(name.endswith("(Legacy)"), node_id)
+                else:
+                    self.assertTrue(name.endswith("(Legacy)"), node_id)
             return
         for node_id in ("RHMiniMaxH3VideoGen", "RHMiniMaxH3RefGen"):
             self.assertIn(node_id, NODE_CLASS_MAPPINGS)
             cls = NODE_CLASS_MAPPINGS[node_id]
             # V1 compatibility surface required by the RH loader
             self.assertTrue(callable(getattr(cls, "INPUT_TYPES", None)))
-        # Legacy suffix everywhere except the config node and the new nodes
+        # Only the two all-in-one nodes and three merged loaders are public.
+        public = {
+            "RHMiniMaxH3ModelLoader",
+            "RHMiniMaxH3TextEncoderLoader",
+            "RHMiniMaxH3VAELoader",
+            "RHMiniMaxH3VideoGen",
+            "RHMiniMaxH3RefGen",
+        }
         for node_id, name in NODE_DISPLAY_NAME_MAPPINGS.items():
-            if node_id in ("RHMiniMaxH3SamplerConfig", "RHMiniMaxH3VideoGen",
-                           "RHMiniMaxH3RefGen"):
+            if node_id in public:
                 self.assertFalse(name.endswith("(Legacy)"), node_id)
             else:
                 self.assertTrue(name.endswith("(Legacy)"), node_id)
@@ -243,6 +323,10 @@ class UiExampleTests(unittest.TestCase):
                 self.assertIsInstance(target["widgets_values"], dict)
                 self.assertIn("prompt", target["widgets_values"])
                 self.assertEqual(target["widgets_values"]["accel"], "off")
+                self.assertEqual(target["widgets_values"]["steps"], 21)
+                self.assertNotIn("sigma_points", target["widgets_values"])
+                self.assertNotIn("model_root", target["widgets_values"])
+                self.assertNotIn("dtype", target["widgets_values"])
 
     def test_refgen_example_wires_zero_indexed_slots(self):
         doc = self._load("refgen_image_audio.json")

@@ -111,19 +111,17 @@
       },
       "widgets_values": {
         "prompt": "为画面配上贴合动作与环境的声音。",
-        "model_root": "MiniMax-H3",
         "aspect_ratio": "16:9",
+        "width": 832,
+        "height": 480,
         "duration_seconds": 0.0,
         "seed": 42,
-        "sigma_points": 21,
+        "steps": 21,
         "video_shift": 12.0,
         "audio_shift": 3.0,
         "sampler_mode": "res_multistep",
         "accel": "off",
-        "width": 832,
-        "height": 480,
-        "allow_accel_with_res_multistep": false,
-        "dtype": "auto"
+        "allow_accel_with_res_multistep": false
       },
       "title": "MiniMax H3 Video Gen (V2A)"
     },

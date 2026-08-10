@@ -44,10 +44,19 @@ from ..runtime.h3_settings import (
     CACHE_DIT_MC,
     CACHE_DIT_RDT_COOKBOOK,
     CACHE_DIT_WARMUP,
+    CONVERTED_MODEL_NAME,
+    AUDIO_VAE_FILENAME,
+    INT8_TE_FILENAME,
     SAMPLER_MODE_CHOICES,
     SAMPLER_MODE_RES_MULTISTEP,
+    VIDEO_VAE_FILENAME,
     VELOCITY_STRIDE,
+    int8_dit_filename,
 )
+
+VIDEO_GEN_DEFAULT_DIT = int8_dit_filename("FL2VA")
+REF_GEN_DEFAULT_DIT = int8_dit_filename("Ref2VA")
+ALL_IN_ONE_DEFAULT_ADAPTER = "none"
 
 # 官方手册「全能参考入口」的产品限制（使用手册 · 模型功能信息）
 MAX_REF_IMAGES = 9
@@ -103,6 +112,15 @@ def auto_v2a_duration_seconds(source_frame_count: int) -> float:
         )
     tier = frames - (frames - _FRAME_TIER_OFFSET) % _FRAME_TIER_STEP
     return tier / 24.0
+
+
+def floor_dimension_to_32(value: int | None) -> int:
+    """Keep 0 as auto; floor explicit dimensions to the nearest 32 multiple."""
+
+    dimension = int(value or 0)
+    if dimension <= 0:
+        return 0
+    return dimension - dimension % 32
 
 
 def validate_reference_counts(
@@ -243,7 +261,6 @@ if io is not None:
         SAMPLER_CONFIG_TYPE,
         TEXT_ENCODER_TYPE,
         VAE_BUNDLE_TYPE,
-        _model_root_input,
         _require_wrapper_schema,
     )
     from .conditioning import (
@@ -282,35 +299,30 @@ if io is not None:
     _TextEncoderIO = io.Custom(TEXT_ENCODER_TYPE)
     _VaeBundleIO = io.Custom(VAE_BUNDLE_TYPE)
 
-    def _common_widgets(*, partition: str) -> list:
-        root_choices, root_opts = _model_root_input(partition)
+    def _common_widgets() -> list:
         return [
             io.String.Input("prompt", multiline=True, default="",
                             tooltip="提示词；引用素材用 图N/视频N/音频N（按各类型接入顺序编号）"),
             io.Combo.Input(
-                "model_root", options=list(root_choices),
-                tooltip=root_opts.get("tooltip"),
-            ),
-            io.Combo.Input(
                 "aspect_ratio", options=list(H3_ASPECT_RATIOS), default="16:9",
                 tooltip="auto 仅在有图片/视频素材可参照时可用",
             ),
+            io.Int.Input("width", default=0, min=0, step=32,
+                         tooltip="0 = 按 aspect_ratio 自动解析；非 32 倍数向下取整"),
+            io.Int.Input("height", default=0, min=0, step=32,
+                         tooltip="0 = 按 aspect_ratio 自动解析；非 32 倍数向下取整"),
             io.Float.Input(
                 "duration_seconds", default=5.0, min=0.0, max=15.0, step=0.1,
                 tooltip="0 = 自动（配音模式取源视频最大档位；参考模式从唯一音频推导）",
             ),
-            io.Int.Input("width", default=0, min=0, step=32, optional=True,
-                         tooltip="0 = 按 aspect_ratio 自动解析；显式填写需 32 对齐"),
-            io.Int.Input("height", default=0, min=0, step=32, optional=True,
-                         tooltip="0 = 按 aspect_ratio 自动解析；显式填写需 32 对齐"),
             io.Int.Input(
                 "seed", default=42, min=0, max=(1 << 63) - 1,
                 control_after_generate=True,
                 tooltip="随机种子；同参同种子可复现",
             ),
             io.Int.Input(
-                "sigma_points", default=21, min=2, max=1000,
-                tooltip="res_multistep 推荐 21（20 次 DiT）≈ euler-50 质量",
+                "steps", default=21, min=2, max=1000,
+                tooltip="采样 sigma 点数；res_multistep 推荐 21（20 次 DiT）≈ euler-50 质量",
             ),
             io.Float.Input("video_shift", default=12.0, min=0.01, max=100.0, step=0.01,
                            tooltip="视频流 flow shift；官方默认 12.0"),
@@ -357,11 +369,6 @@ if io is not None:
                 tooltip="允许 res_multistep 叠加 accel；未标定组合，默认关闭",
             ),
             io.Combo.Input(
-                "dtype", options=["auto", "bfloat16", "float16"], default="auto",
-                optional=True, advanced=True,
-                tooltip="计算精度；auto 按权重侧车推断",
-            ),
-            io.Combo.Input(
                 "attention_backend",
                 options=list(ATTENTION_BACKEND_CHOICES),
                 default="auto",
@@ -377,9 +384,10 @@ if io is not None:
     def _model_links() -> list:
         """External loader overrides, rendered above the media slots.
 
-        All three default to loading from ``model_root``.  They are separate
+        All three default to the converted model directory.  They are separate
         inputs because the components do not have to live in the same tree:
-        int8_convrot weights are flat files under ``models/MiniMax-H3/`` while
+        int8_convrot weights are flat files under
+        ``models/MiniMax-H3-INT8-CONVROT/`` (or legacy ``models/MiniMax-H3/``), while
         the original release is sharded under
         ``models/diffusers/MiniMax-H3/<partition>/``.  Binding the text encoder
         and VAE to whatever tree the DiT came from makes those combinations
@@ -389,21 +397,21 @@ if io is not None:
             _ModelIO.Input(
                 "h3_model", optional=True,
                 tooltip=(
-                    "覆盖内部 DiT 加载（如 Loader→FrameRate 链）；留空按 model_root 自动加载。"
+                    "覆盖内部 DiT 加载（如 Loader→FrameRate 链）；留空自动加载转换模型。"
                     "接入后仍由本节点的 attention_backend 决定注意力实现"
                 ),
             ),
             _TextEncoderIO.Input(
                 "h3_text_encoder", optional=True,
                 tooltip=(
-                    "覆盖内部文本编码器加载；留空按 model_root 自动加载。"
+                    "覆盖内部文本编码器加载；留空自动加载转换模型。"
                     "DiT 与文本编码器不在同一权重目录时（如 int8 DiT + 原始 TE）必须显式接入"
                 ),
             ),
             _VaeBundleIO.Input(
                 "h3_vae_bundle", optional=True,
                 tooltip=(
-                    "覆盖内部双 VAE 加载；留空按 model_root 自动加载。"
+                    "覆盖内部双 VAE 加载；留空自动加载转换模型。"
                     "需要混用不同目录的 VAE 权重时显式接入"
                 ),
             ),
@@ -519,7 +527,7 @@ if io is not None:
                         ),
                     ),
                     *_common_links(),
-                    *_common_widgets(partition=H3_T2VA_PARTITION),
+                    *_common_widgets(),
                 ],
                 outputs=[
                     io.Image.Output(display_name="frames"),
@@ -530,19 +538,25 @@ if io is not None:
 
         @classmethod
         def execute(
-            cls, prompt, model_root, aspect_ratio, duration_seconds,
-            seed, sigma_points, video_shift, audio_shift, sampler_mode, accel,
+            cls, prompt, aspect_ratio, duration_seconds,
+            seed=42, steps=21, video_shift=12.0, audio_shift=3.0,
+            sampler_mode=SAMPLER_MODE_RES_MULTISTEP, accel=ACCEL_OFF,
             width=0, height=0, allow_accel_with_res_multistep=False,
             dtype="auto", attention_backend="auto",
             first_frame=None, last_frame=None, source_video=None,
             sampler_config=None, h3_model=None,
             h3_text_encoder=None, h3_vae_bundle=None,
+            model_root=CONVERTED_MODEL_NAME,
+            sigma_points=None,
         ):
             from ..runtime.encode_cache import get_encode_cache
             from ..runtime.telemetry import H3Telemetry
 
             tel = H3Telemetry(enabled=True)
             dtype = "auto" if dtype is None else str(dtype)
+            steps = steps if sigma_points is None else sigma_points
+            width = floor_dimension_to_32(width)
+            height = floor_dimension_to_32(height)
             attention_backend = str(attention_backend or "auto")
             frames_in = None
             keyframes = None
@@ -597,15 +611,29 @@ if io is not None:
                     )
                 elif mode == MODE_FL2VA:
                     model = _cached_component(
-                        "dit", f"merged|fl2va|{model_root}|{dtype}|{attention_backend}",
+                        "dit", (
+                            f"merged|fl2va|{VIDEO_GEN_DEFAULT_DIT}|"
+                            f"lora={ALL_IN_ONE_DEFAULT_ADAPTER}|{model_root}|{dtype}|"
+                            f"{attention_backend}"
+                        ),
                         lambda: MiniMaxH3ModelLoader().load(
-                            model_root, dtype, attention_backend=attention_backend)[0],
+                            model_root, dtype,
+                            transformer_path=VIDEO_GEN_DEFAULT_DIT,
+                            attention_backend=attention_backend,
+                            adapter=ALL_IN_ONE_DEFAULT_ADAPTER,
+                        )[0],
                     )
                 else:
                     model = _cached_component(
-                        "dit", f"direct|fl2va|{model_root}|{dtype}|{attention_backend}",
+                        "dit", (
+                            f"direct|fl2va|{VIDEO_GEN_DEFAULT_DIT}|{model_root}|"
+                            f"{dtype}|{attention_backend}"
+                        ),
                         lambda: MiniMaxH3DirectModelLoader().load(
-                            model_root, dtype, attention_backend=attention_backend)[0],
+                            model_root, dtype,
+                            transformer_path=VIDEO_GEN_DEFAULT_DIT,
+                            attention_backend=attention_backend,
+                        )[0],
                     )
 
             if mode != MODE_FL2VA:
@@ -623,12 +651,20 @@ if io is not None:
                     vae = _cached_component(
                         "vae", f"merged|fl2va|{model_root}",
                         lambda: MiniMaxH3VAELoader().load(
-                            model_root, partition="FL2VA")[0],
+                            model_root,
+                            video_vae_path=VIDEO_VAE_FILENAME,
+                            audio_vae_path=AUDIO_VAE_FILENAME,
+                            partition="FL2VA",
+                        )[0],
                     )
                 else:
                     vae = _cached_component(
                         "vae", f"direct|fl2va|{model_root}",
-                        lambda: MiniMaxH3DirectVAELoader().load(model_root)[0],
+                        lambda: MiniMaxH3DirectVAELoader().load(
+                            model_root,
+                            video_vae_path=VIDEO_VAE_FILENAME,
+                            audio_vae_path=AUDIO_VAE_FILENAME,
+                        )[0],
                     )
 
             if static_cache_hit:
@@ -641,13 +677,18 @@ if io is not None:
                         te = _cached_component(
                             "text_encoder", f"merged|fl2va|{model_root}|{dtype}",
                             lambda: MiniMaxH3TextEncoderLoader().load(
-                                model_root, dtype, partition="FL2VA")[0],
+                                model_root, dtype,
+                                text_encoder_path=INT8_TE_FILENAME,
+                                partition="FL2VA",
+                            )[0],
                         )
                     else:
                         te = _cached_component(
                             "text_encoder", f"direct|fl2va|{model_root}|{dtype}",
                             lambda: MiniMaxH3DirectTextEncoderLoader().load(
-                                model_root, dtype)[0],
+                                model_root, dtype,
+                                text_encoder_path=INT8_TE_FILENAME,
+                            )[0],
                         )
                 with tel.stage("entry_conditioning_encode"):
                     if mode == MODE_FL2VA:
@@ -676,7 +717,7 @@ if io is not None:
 
             frames, audio, sampled = _sample_and_decode(
                 h3_model=model, conditioning=conditioning, av_latent=av_latent,
-                vae_bundle=vae, seed=seed, sigma_points=sigma_points,
+                vae_bundle=vae, seed=seed, sigma_points=steps,
                 video_shift=video_shift, audio_shift=audio_shift, accel=accel,
                 sampler_mode=sampler_mode,
                 allow_accel_with_res_multistep=allow_accel_with_res_multistep,
@@ -729,7 +770,7 @@ if io is not None:
                         tooltip="参考图入序列的分辨率策略：match=贴合 target，max=上限",
                     ),
                     *_common_links(),
-                    *_common_widgets(partition=None),
+                    *_common_widgets(),
                 ],
                 outputs=[
                     io.Image.Output(display_name="frames"),
@@ -740,19 +781,25 @@ if io is not None:
 
         @classmethod
         def execute(
-            cls, prompt, model_root, aspect_ratio, duration_seconds,
-            seed, sigma_points, video_shift, audio_shift, sampler_mode, accel,
+            cls, prompt, aspect_ratio, duration_seconds,
+            seed=42, steps=21, video_shift=12.0, audio_shift=3.0,
+            sampler_mode=SAMPLER_MODE_RES_MULTISTEP, accel=ACCEL_OFF,
             width=0, height=0, allow_accel_with_res_multistep=False,
             dtype="auto", attention_backend="auto", ref_image_size="match",
             images=None, videos=None, audios=None,
             sampler_config=None, h3_model=None,
             h3_text_encoder=None, h3_vae_bundle=None,
+            model_root=CONVERTED_MODEL_NAME,
+            sigma_points=None,
         ):
             from ..runtime.encode_cache import get_encode_cache
             from ..runtime.telemetry import H3Telemetry
 
             tel = H3Telemetry(enabled=True)
             dtype = "auto" if dtype is None else str(dtype)
+            steps = steps if sigma_points is None else sigma_points
+            width = floor_dimension_to_32(width)
+            height = floor_dimension_to_32(height)
             attention_backend = str(attention_backend or "auto")
             with tel.stage("entry_target_prepare"):
                 image_list = _connected(images)
@@ -793,15 +840,27 @@ if io is not None:
                     )
                 else:
                     model = _cached_component(
-                        "dit", f"merged|ref2va|{model_root}|{dtype}|{attention_backend}",
+                        "dit", (
+                            f"merged|ref2va|{REF_GEN_DEFAULT_DIT}|"
+                            f"lora={ALL_IN_ONE_DEFAULT_ADAPTER}|{model_root}|{dtype}|"
+                            f"{attention_backend}"
+                        ),
                         lambda: MiniMaxH3ModelLoader().load(
-                            model_root, dtype, attention_backend=attention_backend)[0],
+                            model_root, dtype,
+                            transformer_path=REF_GEN_DEFAULT_DIT,
+                            attention_backend=attention_backend,
+                            adapter=ALL_IN_ONE_DEFAULT_ADAPTER,
+                        )[0],
                     )
             with tel.stage("entry_vae_loader"):
                 vae = h3_vae_bundle or _cached_component(
                     "vae", f"merged|ref2va|{model_root}",
                     lambda: MiniMaxH3VAELoader().load(
-                        model_root, partition="Ref2VA")[0],
+                        model_root,
+                        video_vae_path=VIDEO_VAE_FILENAME,
+                        audio_vae_path=AUDIO_VAE_FILENAME,
+                        partition="Ref2VA",
+                    )[0],
                 )
 
             if static_cache_hit:
@@ -811,7 +870,10 @@ if io is not None:
                     te = h3_text_encoder or _cached_component(
                         "text_encoder", f"merged|ref2va|{model_root}|{dtype}",
                         lambda: MiniMaxH3TextEncoderLoader().load(
-                            model_root, dtype, partition="Ref2VA")[0],
+                            model_root, dtype,
+                            text_encoder_path=INT8_TE_FILENAME,
+                            partition="Ref2VA",
+                        )[0],
                     )
                 with tel.stage("entry_conditioning_encode"):
                     conditioning = MiniMaxH3Ref2VAEncode().encode(
@@ -824,7 +886,7 @@ if io is not None:
 
             frames, audio, sampled = _sample_and_decode(
                 h3_model=model, conditioning=conditioning, av_latent=av_latent,
-                vae_bundle=vae, seed=seed, sigma_points=sigma_points,
+                vae_bundle=vae, seed=seed, sigma_points=steps,
                 video_shift=video_shift, audio_shift=audio_shift, accel=accel,
                 sampler_mode=sampler_mode,
                 allow_accel_with_res_multistep=allow_accel_with_res_multistep,

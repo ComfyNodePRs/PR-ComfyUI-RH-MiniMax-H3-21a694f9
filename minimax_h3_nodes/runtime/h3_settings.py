@@ -1,6 +1,7 @@
 """H3 runtime 统一常量（量化标记 / 加载策略 / 加速），禁止在别处重复定义。"""
 
 MODEL_NAME = "MiniMax-H3"
+CONVERTED_MODEL_NAME = f"{MODEL_NAME}-INT8-CONVROT"
 DEFAULT_PARTITION = "FL2VA"
 ATTENTION_BACKEND_CHOICES = ("auto", "sdpa", "sage")
 QUANT_KEY_SUFFIXES = (".comfy_quant", ".weight_scale")  # checkpoint 量化标记
@@ -21,11 +22,12 @@ VAE_MERGED_MODEL_NAME = f"{MODEL_NAME}-vae"  # 合并双 VAE 逻辑名 → vae/
 VIDEO_VAE_DIRNAME, AUDIO_VAE_DIRNAME = "video_vae", "audio_vae"
 VIDEO_VAE_MODEL_NAME = f"{MODEL_NAME}-video_vae"  # 分片/原始 video VAE 逻辑名
 AUDIO_VAE_MODEL_NAME = f"{MODEL_NAME}-audio_vae"  # 分片/原始 audio VAE 逻辑名
-# ---- 专属权重根 ComfyUI/models/MiniMax-H3：扁平存放单文件转换产物 ----
+# ---- 专属权重根：扁平存放单文件转换产物 ----
 # 官方分片 release 留在 models/diffusers/MiniMax-H3/<分区>/ 下，继续提供
 # config.json / source/config.json / tokenizer / preprocessor；专属根只放权重，
 # 组件类型与分区一律由文件名判定（见 classify_weight_filename）。
 WEIGHTS_ROOT_DIRNAME = MODEL_NAME
+WEIGHTS_ROOT_DIRNAMES = (CONVERTED_MODEL_NAME, WEIGHTS_ROOT_DIRNAME)
 H3_COMPONENT_KINDS = (
     "transformer",
     "text_encoder",

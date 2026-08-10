@@ -46,7 +46,7 @@
       ],
       "size": [
         380,
-        178
+        204
       ],
       "flags": {},
       "order": 1,
@@ -144,9 +144,9 @@
       },
       "widgets_values": [
         "16:9",
-        15.0,
-        1024,
-        576
+        5.0,
+        832,
+        480
       ]
     },
     {
@@ -233,7 +233,7 @@
       ],
       "size": [
         380,
-        386
+        438
       ],
       "flags": {},
       "order": 6,
@@ -257,8 +257,7 @@
         {
           "name": "sampler_config",
           "type": "MINIMAX_H3_SAMPLER_CONFIG",
-          "link": null,
-          "shape": 7
+          "link": null
         }
       ],
       "outputs": [
@@ -277,7 +276,7 @@
       "widgets_values": [
         42,
         "fixed",
-        21,
+        50,
         12.0,
         3.0,
         "off",
@@ -286,7 +285,7 @@
         2,
         4,
         4,
-        "res_multistep",
+        "euler",
         false
       ],
       "title": "Dual Sigma Sampler"

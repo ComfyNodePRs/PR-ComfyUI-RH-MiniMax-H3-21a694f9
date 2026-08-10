@@ -1,12 +1,15 @@
 # Notices and provenance
 
-This custom-node package contains adaptations of the MiniMax-H3 model runtime
-from the official `Internal-0727-private-3` source package. The reference
-snapshot used for the native H3 implementation is:
+This custom-node package contains adaptations of the MiniMax-H3 model runtime.
+The original reference snapshot used for the native H3 implementation is:
 
 - source package: `MiniMax-AI-Dev/Internal-0727-private-3`
 - baseline commit: `5d8a20b1717f`
 - upstream project license: Apache License 2.0
+
+The current public upstream project is `MiniMax-AI/MiniMax-H3`. Model weights
+are distributed separately under the terms published with that release; this
+repository's Apache-2.0 license does not grant rights to those weights.
 
 Adapted portions include the H3 DiT architecture and weight-layout handling,
 the packed audio/video sequence contract, the rectified-flow scheduler, and

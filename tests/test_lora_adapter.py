@@ -43,13 +43,14 @@ class _FakeHandle:
 
 
 class H3LoraTests(unittest.TestCase):
-    def test_unified_loader_hides_backend_and_keeps_lora_at_the_bottom(self):
+    def test_unified_loader_uses_plain_adapter_combo_at_the_bottom(self):
         from minimax_h3_nodes.api.loaders import MiniMaxH3ModelLoader
 
         required = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
         self.assertNotIn("attention_backend", required)
-        self.assertEqual(list(required)[-2:], ["lora", "lora_strength"])
-        self.assertEqual(required["lora"][0][0], "none")
+        self.assertEqual(list(required)[-2:], ["adapter", "lora_strength"])
+        self.assertEqual(required["adapter"][0][0], "none")
+        self.assertEqual(required["adapter"][1]["display_name"], "lora")
 
     def test_qkv_sources_map_to_fused_output_slices(self):
         self.assertEqual(

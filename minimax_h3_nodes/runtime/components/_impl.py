@@ -17,13 +17,14 @@ from typing import Iterable
 
 from ..h3_settings import (
     AUDIO_VAE_DIRNAME,
+    CONVERTED_MODEL_NAME,
     H3_COMPONENT_KINDS,
     INT8_DIT_DIRNAME,
     INT8_TE_DIRNAME,
     VAE_MERGED_DIRNAME,
     VIDEO_VAE_DIRNAME,
     UNKNOWN_COMPONENT_KIND,
-    WEIGHTS_ROOT_DIRNAME,
+    WEIGHTS_ROOT_DIRNAMES,
     classify_weight_filename,
 )
 
@@ -61,7 +62,7 @@ def read_json(path: str | Path) -> dict:
 
 
 def weights_root_paths(folder_paths_module=None) -> list[Path]:
-    """Probe ``<models>/MiniMax-H3``, the flat single-file weights root."""
+    """Probe supported flat single-file weight roots below ``models``."""
 
     module = folder_paths_module
     if module is None:
@@ -79,11 +80,11 @@ def weights_root_paths(folder_paths_module=None) -> list[Path]:
     if module is not None:
         models_dir = Path(getattr(module, "models_dir", "") or "")
         if str(models_dir):
-            roots.append(models_dir / WEIGHTS_ROOT_DIRNAME)
+            roots.extend(models_dir / name for name in WEIGHTS_ROOT_DIRNAMES)
     global_models = Path(
         os.environ.get("MINIMAX_H3_GLOBAL_MODELS_DIR", str(RH_GLOBAL_MODELS_DIR))
     ).expanduser()
-    roots.append(global_models / WEIGHTS_ROOT_DIRNAME)
+    roots.extend(global_models / name for name in WEIGHTS_ROOT_DIRNAMES)
     return [path for path in _unique_paths(roots) if path.is_dir()]
 
 
@@ -146,8 +147,8 @@ def list_h3_weight_files(
 def list_h3_lora_files() -> list[Path]:
     """List LoRA adapters stored beside the flat H3 weight files.
 
-    The H3 product layout intentionally keeps adapters in ``models/MiniMax-H3``
-    rather than ComfyUI's generic ``loras`` bucket.  Known base component
+    The H3 product layout keeps adapters in the converted model root rather
+    than ComfyUI's generic ``loras`` bucket.  Known base component
     filenames are excluded; unknown safetensors (and explicitly named
     LoRA/Turbo files) are offered without opening their potentially large
     payload during object-info generation.
@@ -330,10 +331,44 @@ def _model_bucket_paths(folder_paths_module=None) -> list[Path]:
 
 
 def _h3_release_score(path: Path) -> int:
-    """Prefer a release that contains explicit INT8 and merged-VAE artifacts."""
+    """Prefer complete converted bundles, then explicit component releases."""
 
     partition = path / "FL2VA" if (path / "FL2VA").is_dir() else path
     score = 0
+    try:
+        flat_kinds = {
+            classified[0]
+            for child in path.iterdir()
+            if child.is_file()
+            for classified in (classify_weight_filename(child.name),)
+            if classified is not None and classified[0] != UNKNOWN_COMPONENT_KIND
+        }
+    except OSError:
+        flat_kinds = set()
+
+    # A self-contained converted bundle is the preferred runtime shape.  Award
+    # the large bonuses only when each flat tensor also has the
+    # adjacent config tree it needs, so an incomplete download cannot outrank a
+    # usable sharded release merely because a large file exists.
+    if (
+        "transformer" in flat_kinds
+        and (partition / "transformer" / "config.json").is_file()
+    ):
+        score += 64
+    if (
+        "text_encoder" in flat_kinds
+        and (partition / "text_encoder" / "config.json").is_file()
+    ):
+        score += 32
+    if {
+        VIDEO_VAE_DIRNAME,
+        AUDIO_VAE_DIRNAME,
+    }.issubset(flat_kinds) and (
+        (partition / VIDEO_VAE_DIRNAME / "config.json").is_file()
+        and (partition / AUDIO_VAE_DIRNAME / "config.json").is_file()
+    ):
+        score += 16
+
     if (partition / INT8_DIT_DIRNAME / "config.json").is_file():
         score += 16
     if (partition / INT8_TE_DIRNAME / "config.json").is_file():
@@ -392,7 +427,14 @@ def _partition_release_score(path: Path) -> int:
 
 
 def list_h3_model_root_paths() -> list[Path]:
-    """Enumerate concrete H3 roots, preferring complete persistent releases."""
+    """Enumerate concrete H3 roots, preferring complete persistent releases.
+
+    ``models/MiniMax-H3-INT8-CONVROT`` and the legacy ``models/MiniMax-H3`` are
+    flat single-file weight buckets.  A packaged deployment may also place
+    ``FL2VA``/``Ref2VA`` configuration trees below either directory.  Admit it
+    as a release root only when one of those partition directories exists; a
+    weights-only directory must not leak into the model-root selector.
+    """
 
     candidates: list[Path] = []
     raw_extra = os.environ.get(H3_MODEL_ROOTS_ENV, "")
@@ -417,6 +459,12 @@ def list_h3_model_root_paths() -> list[Path]:
         except OSError:
             continue
 
+    for weights_root in weights_root_paths():
+        if (weights_root / "FL2VA").is_dir() or (
+            weights_root / "Ref2VA"
+        ).is_dir():
+            candidates.append(weights_root)
+
     roots = _unique_paths(
         path.resolve()
         for path in _unique_paths(candidates)
@@ -438,6 +486,8 @@ def list_h3_model_roots() -> list[str]:
 
     fallback = ["MiniMax-H3"]
     bases = [base.resolve() for base in _model_bucket_paths()]
+    bases.extend(root.parent.resolve() for root in weights_root_paths())
+    bases = _unique_paths(bases)
     choices: list[str] = []
     seen: set[str] = set()
     for root in _unique_paths(path.resolve() for path in list_h3_model_root_paths()):
@@ -480,9 +530,11 @@ def model_root_path(
     1. ``models/<value>``
     2. ``models/diffusers/<value>``（RH 常见布局）
     3. ``models/minimax_h3/<value>``
-    4. 当 ``value`` 为 MiniMax-H3 别名时，再试 ``models/diffusers/MiniMax-H3``
-    5. ``models/diffusers/MiniMax-H3/<value>``（可直接填 ``FL2VA``）
-    6. 当前工作目录下的 ``<value>``
+    4. 当 ``value`` 为 H3 别名时，兼容
+       ``models/MiniMax-H3`` / ``models/MiniMax-H3-INT8-CONVROT``
+    5. 再试 ``models/diffusers/MiniMax-H3``
+    6. ``models/diffusers/MiniMax-H3/<value>``（可直接填 ``FL2VA``）
+    7. 当前工作目录下的 ``<value>``
     """
 
     raw_text = str(value or "").strip()
@@ -526,15 +578,27 @@ def model_root_path(
     if folder_paths is not None and text:
         models_dir = Path(folder_paths.models_dir)
         rel = Path(text)
+        alias = text.lower().replace("_", "-")
+        is_h3_alias = alias in {
+            "minimax-h3",
+            "minimaxh3",
+            "h3",
+            CONVERTED_MODEL_NAME.lower(),
+        }
+        candidates.append(models_dir / rel)
+        if is_h3_alias:
+            candidates.extend(
+                models_dir / name
+                for name in WEIGHTS_ROOT_DIRNAMES
+                if name != text
+            )
         candidates.extend(
             [
-                models_dir / rel,
                 models_dir / "diffusers" / rel,
                 models_dir / "minimax_h3" / rel,
             ]
         )
-        alias = text.lower().replace("_", "-")
-        if alias in {"minimax-h3", "minimaxh3", "h3"}:
+        if is_h3_alias:
             candidates.append(models_dir / "diffusers" / "MiniMax-H3")
             candidates.append(models_dir / "minimax_h3" / "MiniMax-H3")
         candidates.append(models_dir / "diffusers" / "MiniMax-H3" / rel)

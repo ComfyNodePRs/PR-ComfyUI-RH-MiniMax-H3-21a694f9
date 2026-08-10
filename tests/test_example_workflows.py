@@ -273,8 +273,8 @@ class ExampleWorkflowTests(unittest.TestCase):
                 for node in workflow["nodes"]:
                     if node["type"] != "RHMiniMaxH3ModelLoader":
                         continue
-                    # widgets: model_root, dtype, transformer_path
-                    selector = node["widgets_values"][2]
+                    # Public loader widgets: transformer_path, adapter, strength.
+                    selector = node["widgets_values"][0]
                     self.assertEqual(
                         _partition_from_selector(selector), partition,
                         f"{selector!r} 必须指向 {partition} 分区",

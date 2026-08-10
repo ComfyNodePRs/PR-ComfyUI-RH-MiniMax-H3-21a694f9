@@ -148,19 +148,17 @@
       },
       "widgets_values": {
         "prompt": "图1中的人物随音频1的节奏说话，镜头缓慢推近。",
-        "model_root": "MiniMax-H3",
         "aspect_ratio": "auto",
+        "width": 832,
+        "height": 480,
         "duration_seconds": 0.0,
         "seed": 42,
-        "sigma_points": 21,
+        "steps": 21,
         "video_shift": 12.0,
         "audio_shift": 3.0,
         "sampler_mode": "res_multistep",
         "accel": "off",
-        "width": 832,
-        "height": 480,
         "allow_accel_with_res_multistep": false,
-        "dtype": "auto",
         "ref_image_size": "match"
       },
       "title": "MiniMax H3 Ref Gen"

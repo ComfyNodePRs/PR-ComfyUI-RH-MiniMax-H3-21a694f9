@@ -572,35 +572,42 @@ class MergedPartitionLoaderTests(unittest.TestCase):
             with self.subTest(node=cls.__name__):
                 self.assertNotIn("partition", cls.INPUT_TYPES()["required"])
 
-    def test_model_loader_keeps_bf16_and_both_partitions(self):
-        """dtype must still offer bfloat16, and both DiT partitions must be listed.
+    def test_public_loader_widgets_are_fixed_to_converted_bundle(self):
+        """The three public loaders expose only converted-package choices."""
 
-        Selecting a directory-form weight is how the BF16 release shards are
-        loaded, so losing either the dtype choice or the directory candidates
-        would silently drop BF16 support.
-        """
-        from minimax_h3_nodes.api.loaders import MiniMaxH3ModelLoader
-
-        required = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
-        dtype_options = required["dtype"][0]
-        self.assertIn("bfloat16", dtype_options)
-        self.assertIn("auto", dtype_options)
-
-        # The candidate list must be the union of both partitions, so nothing
-        # either partition could offer -- including the directory-form entries
-        # that carry the BF16 release shards -- is dropped by the merge.
-        from minimax_h3_nodes.api._shared import (
-            H3_REF2VA_PARTITION,
-            H3_T2VA_PARTITION,
-            _component_model_choices,
+        from minimax_h3_nodes.api.loaders import (
+            MiniMaxH3ModelLoader,
+            MiniMaxH3TextEncoderLoader,
+            MiniMaxH3VAELoader,
+        )
+        from minimax_h3_nodes.runtime.h3_settings import (
+            AUDIO_VAE_FILENAME,
+            INT8_TE_FILENAME,
+            VIDEO_VAE_FILENAME,
+            int8_dit_filename,
         )
 
-        candidates = required["transformer_path"][0]
-        expected = set(_component_model_choices("transformer", H3_T2VA_PARTITION)) | set(
-            _component_model_choices("transformer", H3_REF2VA_PARTITION)
+        model = MiniMaxH3ModelLoader.INPUT_TYPES()["required"]
+        self.assertEqual(
+            list(model), ["transformer_path", "adapter", "lora_strength"]
         )
-        self.assertEqual(set(candidates), expected)
-        self.assertEqual(len(candidates), len(set(candidates)), "duplicate candidates")
+        self.assertEqual(
+            model["transformer_path"][0],
+            [int8_dit_filename("FL2VA"), int8_dit_filename("Ref2VA")],
+        )
+        self.assertEqual(model["adapter"][1]["display_name"], "lora")
+        self.assertNotIn("model_root", model)
+        self.assertNotIn("dtype", model)
+        self.assertNotIn("lora", model)
+
+        text = MiniMaxH3TextEncoderLoader.INPUT_TYPES()["required"]
+        self.assertEqual(list(text), ["text_encoder_path"])
+        self.assertEqual(text["text_encoder_path"][0], [INT8_TE_FILENAME])
+
+        vae = MiniMaxH3VAELoader.INPUT_TYPES()["required"]
+        self.assertEqual(list(vae), ["video_vae_path", "audio_vae_path"])
+        self.assertEqual(vae["video_vae_path"][0], [VIDEO_VAE_FILENAME])
+        self.assertEqual(vae["audio_vae_path"][0], [AUDIO_VAE_FILENAME])
 
     def test_partition_is_derived_from_the_selected_weight(self):
         """Both weight forms, and the FL2V spelling shipped on the platform."""
@@ -626,21 +633,29 @@ class MergedPartitionLoaderTests(unittest.TestCase):
             with self.subTest(selector=selector):
                 self.assertIsNone(_partition_from_selector(selector))
 
-    def test_superseded_loaders_stay_registered_but_deprecated(self):
-        """Saved graphs must keep resolving; the search list must not show them."""
-        from minimax_h3_nodes.nodes import NODE_CLASS_MAPPINGS
+    def test_only_five_nodes_are_searchable(self):
+        """Old ids remain loadable, while only the five public nodes stay visible."""
+        from minimax_h3_nodes.nodes import (
+            NODE_CLASS_MAPPINGS,
+            RECOMMENDED_NODE_IDS,
+        )
 
-        for name in (
-            "RHMiniMaxH3FL2VAModelLoader",
-            "RHMiniMaxH3FL2VATextEncoderLoader",
-            "RHMiniMaxH3FL2VAVAELoader",
-            "RHMiniMaxH3Ref2VAModelLoader",
-            "RHMiniMaxH3Ref2VATextEncoderLoader",
-            "RHMiniMaxH3Ref2VAVAELoader",
-        ):
+        self.assertEqual(
+            RECOMMENDED_NODE_IDS,
+            {
+                "RHMiniMaxH3ModelLoader",
+                "RHMiniMaxH3TextEncoderLoader",
+                "RHMiniMaxH3VAELoader",
+                "RHMiniMaxH3VideoGen",
+                "RHMiniMaxH3RefGen",
+            },
+        )
+        for name, node_class in NODE_CLASS_MAPPINGS.items():
             with self.subTest(node=name):
-                self.assertIn(name, NODE_CLASS_MAPPINGS)
-                self.assertTrue(getattr(NODE_CLASS_MAPPINGS[name], "DEPRECATED", False))
+                if name in RECOMMENDED_NODE_IDS:
+                    self.assertFalse(getattr(node_class, "DEPRECATED", False))
+                else:
+                    self.assertTrue(getattr(node_class, "DEPRECATED", False))
 
     def test_merged_loaders_are_not_labelled_legacy(self):
         """The merged loaders are the recommended path, so no (Legacy) suffix.
@@ -659,10 +674,7 @@ class MergedPartitionLoaderTests(unittest.TestCase):
             with self.subTest(node=name):
                 self.assertNotIn("(Legacy)", NODE_DISPLAY_NAME_MAPPINGS[name])
 
-        # ...while the superseded ones keep the marker when all-in-one is present.
-        from minimax_h3_nodes.api.all_in_one import ALL_IN_ONE_NODES
-
-        if ALL_IN_ONE_NODES:
-            self.assertIn(
-                "(Legacy)", NODE_DISPLAY_NAME_MAPPINGS["RHMiniMaxH3FL2VAModelLoader"]
-            )
+        # Compatibility nodes remain registered but identify themselves on old graphs.
+        self.assertIn(
+            "(Legacy)", NODE_DISPLAY_NAME_MAPPINGS["RHMiniMaxH3FL2VAModelLoader"]
+        )

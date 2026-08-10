@@ -116,26 +116,40 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "RHMiniMaxH3DecodeAV": "RunningHub MiniMax H3 Decode Video + Audio",
 }
 
-# 一体化节点（V3；本地无 ComfyUI 时为空集）。分立节点保留但标注 (Legacy)。
-# 豁免的是仍然推荐使用的节点：Sampler Config 是一体化节点的配套输入；三个
-# 合并 loader 取代了按分区分开的六个，是搭分立链路时的正选，标 Legacy 会
-# 把用户推回已废弃的那批。
-_LEGACY_EXEMPT = {
-    "RHMiniMaxH3SamplerConfig",
+# These are the complete public surface for new workflows.  Every other node
+# remains registered so saved workflows can still instantiate and execute it,
+# but ComfyUI's DEPRECATED flag removes it from search and the node tree.  The
+# frontend extension also removes deprecated nodes from slot-drag suggestions.
+RECOMMENDED_NODE_IDS = frozenset({
     "RHMiniMaxH3ModelLoader",
     "RHMiniMaxH3TextEncoderLoader",
     "RHMiniMaxH3VAELoader",
-}
+    "RHMiniMaxH3VideoGen",
+    "RHMiniMaxH3RefGen",
+})
+
+# 一体化节点（V3；本地无 ComfyUI 时为空集）。
 if ALL_IN_ONE_NODES:
-    NODE_DISPLAY_NAME_MAPPINGS = {
-        node_id: name if node_id in _LEGACY_EXEMPT else f"{name} (Legacy)"
-        for node_id, name in NODE_DISPLAY_NAME_MAPPINGS.items()
-    }
     NODE_CLASS_MAPPINGS = {**ALL_IN_ONE_NODES, **NODE_CLASS_MAPPINGS}
     NODE_DISPLAY_NAME_MAPPINGS = {
         **ALL_IN_ONE_DISPLAY_NAMES,
         **NODE_DISPLAY_NAME_MAPPINGS,
     }
+
+# Do not delete compatibility registrations: DEPRECATED is intentionally the
+# only visibility switch, preserving old workflow JSON node ids and behavior.
+for _node_id, _node_class in NODE_CLASS_MAPPINGS.items():
+    if _node_id not in RECOMMENDED_NODE_IDS:
+        _node_class.DEPRECATED = True
+
+NODE_DISPLAY_NAME_MAPPINGS = {
+    node_id: (
+        name
+        if node_id in RECOMMENDED_NODE_IDS or name.endswith(" (Legacy)")
+        else f"{name} (Legacy)"
+    )
+    for node_id, name in NODE_DISPLAY_NAME_MAPPINGS.items()
+}
 
 
 __all__ = [
@@ -145,6 +159,7 @@ __all__ = [
     "MODEL_TYPE",
     "NODE_CLASS_MAPPINGS",
     "NODE_DISPLAY_NAME_MAPPINGS",
+    "RECOMMENDED_NODE_IDS",
     "REFERENCES_TYPE",
     "TARGET_TYPE",
     "TEXT_ENCODER_TYPE",

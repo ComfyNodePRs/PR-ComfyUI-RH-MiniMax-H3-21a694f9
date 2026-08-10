@@ -244,21 +244,27 @@ def _tail(graph: Graph, *, prefix: str, column: int) -> None:
 
 
 def _loaders(graph: Graph, family: str, *, column: int = 40) -> None:
+    merged = family in {"FL2VA", "Ref2VA"}
+    prefix = "" if merged else family
     graph.add(
         "te",
-        f"RHMiniMaxH3{family}TextEncoderLoader",
+        f"RHMiniMaxH3{prefix}TextEncoderLoader",
         pos=[column, 40],
         title=f"{family} Qwen3-VL Loader",
     )
     graph.add(
         "model",
-        f"RHMiniMaxH3{family}ModelLoader",
+        f"RHMiniMaxH3{prefix}ModelLoader",
         pos=[column, 240],
         title=f"{family} DiT Loader",
+        overrides=(
+            {"transformer_path": f"MiniMax-H3-{family}-int8_convrot.safetensors"}
+            if merged else None
+        ),
     )
     graph.add(
         "vae",
-        f"RHMiniMaxH3{family}VAELoader",
+        f"RHMiniMaxH3{prefix}VAELoader",
         pos=[column, 440],
         title=f"{family} Dual VAE Loader",
     )
