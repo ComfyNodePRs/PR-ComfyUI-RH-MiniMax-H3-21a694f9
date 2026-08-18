@@ -376,7 +376,8 @@ if io is not None:
                 advanced=True,
                 tooltip=(
                     "DiT 注意力：auto=服从 ComfyUI 本体，sdpa=PyTorch SDPA，"
-                    "sage=强制 SageAttention（未安装会明确报错）"
+                    "sage=强制 SageAttention（未安装会明确报错），"
+                    "ck=Comfy Kitchen INT8（同 --use-ck-attention，未就绪会报错）"
                 ),
             ),
         ]

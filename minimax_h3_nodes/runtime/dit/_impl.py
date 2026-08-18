@@ -54,6 +54,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from ..h3_settings import (
+    ATTENTION_BACKEND_CHOICES,
     DIT_DEBUG_STRUCTURE_CHECKS,
     OPT_ADALN_SEGMENT_BROADCAST,
     OPT_FUSED_QK_ROPE,
@@ -643,10 +644,10 @@ class MiniMaxH3Attention(nn.Module):
         operations: Any | None = None,
     ) -> None:
         super().__init__()
-        if attention_backend not in {"auto", "sdpa", "sage"}:
+        if attention_backend not in ATTENTION_BACKEND_CHOICES:
             raise ValueError(
                 "The direct H3 port currently supports attention_backend "
-                "'auto', 'sdpa', or 'sage'"
+                + ", ".join(repr(choice) for choice in ATTENTION_BACKEND_CHOICES)
             )
         self.num_heads = config.num_attention_heads
         self.head_dim = config.attention_head_dim

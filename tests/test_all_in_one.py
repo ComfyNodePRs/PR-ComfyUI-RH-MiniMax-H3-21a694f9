@@ -218,6 +218,10 @@ class RegistrationTests(unittest.TestCase):
         self.assertEqual(attention.attention_backend, "sage")
         self.assertEqual(original["attention_backend"], "auto")
 
+        kitchen = _select_linked_model_attention_backend(original, "ck")
+        self.assertEqual(kitchen["attention_backend"], "ck")
+        self.assertEqual(attention.attention_backend, "ck")
+
     def test_registry_only_contains_nodes_when_comfy_present(self):
         """Locally (no ComfyUI) the V3 set is empty and nodes.py must not break."""
 

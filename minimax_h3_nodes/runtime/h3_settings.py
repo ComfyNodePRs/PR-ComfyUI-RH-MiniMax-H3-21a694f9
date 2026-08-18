@@ -3,7 +3,7 @@
 MODEL_NAME = "MiniMax-H3"
 CONVERTED_MODEL_NAME = f"{MODEL_NAME}-INT8-CONVROT"
 DEFAULT_PARTITION = "FL2VA"
-ATTENTION_BACKEND_CHOICES = ("auto", "sdpa", "sage")
+ATTENTION_BACKEND_CHOICES = ("auto", "sdpa", "sage", "ck")
 QUANT_KEY_SUFFIXES = (".comfy_quant", ".weight_scale")  # checkpoint 量化标记
 QKV_WEIGHT_SUFFIX = ".attn.qkv_proj.weight"
 QKV_SCALE_SUFFIX = ".attn.qkv_proj.weight_scale"

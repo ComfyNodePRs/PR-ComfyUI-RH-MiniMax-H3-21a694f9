@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-rh-minimax-h3"
-version = "0.3.0"
+version = "260818.18.51"
 description = "RunningHub MiniMax-H3 audio-video custom nodes for ComfyUI (direct, in-process)"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -26,7 +26,7 @@ target-version = "py310"
 testpaths = ["tests"]
 
 [tool.comfy]
-PublisherId = "yanghao"
+PublisherId = "gluttony10"
 DisplayName = "RunningHub MiniMax H3"
 Icon = ""
 includes = ["examples"]

@@ -137,6 +137,52 @@ class H3AttentionBackendTests(unittest.TestCase):
         self.assertEqual(calls[0][0], (1, 2, 3, 128))
         self.assertEqual(calls[0][1], 2)
 
+    def test_explicit_ck_fails_clearly_when_unavailable(self):
+        attention = types.ModuleType("comfy.ldm.modules.attention")
+        attention.COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = False
+        with mock.patch.dict(sys.modules, _comfy_attention_modules(attention)):
+            with self.assertRaisesRegex(RuntimeError, "comfy_kitchen INT8 attention is not available"):
+                comfy_varlen_attention(
+                    torch.empty(1, 1, 2),
+                    torch.empty(1, 1, 2),
+                    torch.empty(1, 1, 2),
+                    cu_seqlens=torch.tensor([0, 1]),
+                    softmax_scale=1.0,
+                    backend="ck",
+                )
+
+    def test_explicit_ck_uses_comfy_kitchen_int8(self):
+        calls = []
+        attention = types.ModuleType("comfy.ldm.modules.attention")
+
+        def kitchen(q, k, v, heads, **kwargs):
+            calls.append((tuple(q.shape), heads, kwargs))
+            return q
+
+        def optimized(*args, **kwargs):
+            raise AssertionError("global optimized_attention must not be used")
+
+        attention.optimized_attention = optimized
+        attention.attention_comfy_kitchen_int8 = kitchen
+        attention.COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE = True
+        query = torch.randn(5, 2, 128)
+        with mock.patch.dict(sys.modules, _comfy_attention_modules(attention)):
+            output = comfy_varlen_attention(
+                query,
+                query,
+                query,
+                cu_seqlens=torch.tensor([0, 2, 5]),
+                softmax_scale=0.125,
+                backend="ck",
+            )
+
+        self.assertTrue(torch.equal(output, query))
+        self.assertEqual([call[0] for call in calls], [(1, 2, 2, 128), (1, 2, 3, 128)])
+        self.assertTrue(all(call[1] == 2 for call in calls))
+        self.assertTrue(all(call[2]["skip_reshape"] for call in calls))
+        self.assertTrue(all(call[2]["skip_output_reshape"] for call in calls))
+        self.assertTrue(all(call[2]["scale"] == 0.125 for call in calls))
+
 
 if __name__ == "__main__":
     unittest.main()

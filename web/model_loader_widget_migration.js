@@ -12,7 +12,7 @@ const TARGET_NODES = new Set([
   VIDEO_GEN,
   REF_GEN,
 ]);
-const LEGACY_BACKENDS = new Set(["auto", "sdpa", "sage"]);
+const LEGACY_BACKENDS = new Set(["auto", "sdpa", "sage", "ck"]);
 
 function migrateValues(nodeName, values) {
   if (

@@ -175,7 +175,7 @@ class MiniMaxH3DirectModelLoader:
             "optional": {
                 "attention_backend": (
                     list(ATTENTION_BACKEND_CHOICES),
-                    {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention"},
+                    {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention；ck=Comfy Kitchen INT8（同 --use-ck-attention）"},
                 ),
             },
         }
@@ -469,7 +469,7 @@ class _MiniMaxH3ExplicitModelLoader:
             "optional": {
                 "attention_backend": (
                     list(ATTENTION_BACKEND_CHOICES),
-                    {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention"},
+                    {"default": "auto", "tooltip": "auto=服从 ComfyUI；sdpa=PyTorch；sage=SageAttention；ck=Comfy Kitchen INT8（同 --use-ck-attention）"},
                 ),
             }
         }

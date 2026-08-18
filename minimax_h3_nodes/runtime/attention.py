@@ -379,16 +379,18 @@ def comfy_varlen_attention(
     backend: str,
     bounds: tuple[int, ...] | None = None,
 ) -> torch.Tensor:
-    """Run packed attention through ComfyUI's selected or Sage backend.
+    """Run packed attention through ComfyUI's selected, Sage, or Kitchen backend.
 
     ``auto`` follows ComfyUI's launch-time optimized-attention choice;
     ``sage`` uses H3's int64-safe NHD + FP8-V path on Ada/Blackwell and falls
-    back to ComfyUI's Sage adapter on other architectures. Documents in a
-    packed batch remain isolated by invoking the backend once per segment.
+    back to ComfyUI's Sage adapter on other architectures;
+    ``ck`` uses Comfy Kitchen INT8 attention (same kernel as ``--use-ck-attention``).
+    Documents in a packed batch remain isolated by invoking the backend once
+    per segment.
     """
 
     normalized = str(backend).strip().lower()
-    if normalized not in {"auto", "sage"}:
+    if normalized not in {"auto", "sage", "ck"}:
         raise ValueError(f"Unsupported Comfy attention backend: {backend!r}")
     try:
         from comfy.ldm.modules import attention as comfy_attention
@@ -403,6 +405,21 @@ def comfy_varlen_attention(
                 "is not installed in this ComfyUI environment"
             )
         attention_fn = comfy_attention.attention_sage
+    elif normalized == "ck":
+        if not bool(
+            getattr(comfy_attention, "COMFY_KITCHEN_INT8_ATTENTION_IS_AVAILABLE", False)
+        ):
+            raise RuntimeError(
+                "Comfy Kitchen attention was selected for MiniMax H3 but "
+                "comfy_kitchen INT8 attention is not available "
+                "(needs SM75+ / RDNA3+ and a kitchen build with attention support)"
+            )
+        attention_fn = getattr(comfy_attention, "attention_comfy_kitchen_int8", None)
+        if attention_fn is None:
+            raise RuntimeError(
+                "Comfy Kitchen attention was selected for MiniMax H3 but "
+                "attention_comfy_kitchen_int8 is missing from this ComfyUI build"
+            )
     else:
         attention_fn = comfy_attention.optimized_attention
 

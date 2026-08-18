@@ -105,6 +105,7 @@ class NodeV2StaticTests(unittest.TestCase):
                     schema["optional"]["attention_backend"][1]["default"],
                     "auto",
                 )
+                self.assertIn("ck", schema["optional"]["attention_backend"][0])
 
     def test_reference_boundaries_use_standard_comfy_media_types(self):
         requirements = {
