@@ -13,7 +13,7 @@ Based on the official [MiniMax-H3](https://github.com/MiniMax-AI/MiniMax-H3) pro
 
 ## ✨ Features
 
-- T2VA, FL2VA, Ref2VA, and video-to-audio generation
+- T2VA, FL2VA, Ref2VA (including audio-only references), and video-to-audio generation
 - A focused UI with two generation nodes and three model loaders
 - INT8 ConvRot weights, optional turbo LoRA, offload, and attention backends
 - Attention backends: `auto`, `sdpa`, `sage`, and `ck` (Comfy Kitchen INT8, same kernel as `--use-ck-attention`)
@@ -149,7 +149,7 @@ slot-drag suggestions.
 | `RHMiniMaxH3TextEncoderLoader` | Load the Qwen3-VL text encoder |
 | `RHMiniMaxH3VAELoader` | Load the video and audio VAEs |
 | `RHMiniMaxH3VideoGen` | T2VA / FL2VA / V2A from text, keyframes, or a source video |
-| `RHMiniMaxH3RefGen` | Ref2VA with ordered image, video, and audio references |
+| `RHMiniMaxH3RefGen` | Ref2VA with ordered image, video, and audio references; audio-only is allowed |
 
 `attention_backend` on the loaders and generation nodes:
 

@@ -13,7 +13,7 @@ MiniMax-H3 的 ComfyUI 原生音视频生成节点。模型组件全部在 Comfy
 
 ## ✨ 功能特点
 
-- 支持 T2VA、FL2VA、Ref2VA 和视频转音频
+- 支持 T2VA、FL2VA、Ref2VA（含仅音频参考）和视频转音频
 - 仅展示 2 个一体化生成节点和 3 个模型加载节点，界面更精简
 - 支持 INT8 ConvRot、可选 turbo LoRA、模型卸载和注意力后端
 - 注意力后端：`auto`、`sdpa`、`sage`、`ck`（Comfy Kitchen INT8，内核与 `--use-ck-attention` 相同）
@@ -145,7 +145,7 @@ python3 tools/migrate_workflow.py old_workflow.json --in-place
 | `RHMiniMaxH3TextEncoderLoader` | 加载 Qwen3-VL 文本编码器 |
 | `RHMiniMaxH3VAELoader` | 加载视频与音频 VAE |
 | `RHMiniMaxH3VideoGen` | T2VA / FL2VA / V2A；支持文本、首尾帧或源视频 |
-| `RHMiniMaxH3RefGen` | Ref2VA；按顺序输入图片、视频和音频参考 |
+| `RHMiniMaxH3RefGen` | Ref2VA；按顺序输入图片、视频和音频参考，也可只接音频 |
 
 加载节点和生成节点上的 `attention_backend`：
 
