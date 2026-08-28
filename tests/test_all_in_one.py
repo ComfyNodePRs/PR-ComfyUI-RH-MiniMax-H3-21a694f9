@@ -135,13 +135,14 @@ class ReferenceCountTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._ok(image_count=0)
 
-    def test_audio_never_alone(self):
-        with self.assertRaises(ValueError):
-            self._ok(image_count=0, audio_count=1)
+    def test_audio_alone_is_allowed(self):
+        self._ok(image_count=0, audio_count=1)
+        self._ok(image_count=0, audio_count=MAX_REF_AUDIOS)
         self._ok(image_count=1, audio_count=1)
 
     def test_auto_duration_needs_single_audio_bearing_reference(self):
         self._ok(image_count=1, audio_count=1, duration_seconds=0.0)
+        self._ok(image_count=0, audio_count=1, duration_seconds=0.0)
         with self.assertRaises(ValueError):
             self._ok(image_count=1, audio_count=2, duration_seconds=0.0)
         with self.assertRaises(ValueError):

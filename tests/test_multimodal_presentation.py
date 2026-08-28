@@ -852,6 +852,22 @@ class PresentationTests(unittest.TestCase):
         self.assertEqual(ids.tolist(), expected_ids)
         self.assertEqual(tags.tolist(), expected_tags)
 
+    def test_ref2va_audio_only_is_label_then_prompt(self):
+        from minimax_h3_nodes.runtime.presentation import (
+            minimax_h3_ref2va_presentation,
+        )
+
+        ids, tags = minimax_h3_ref2va_presentation(
+            self.tokenizer,
+            prompt="Build a coherent visual scene around <Audio 1>.",
+            condition_labels=[("audio", 1)],
+            image_token_count=None,
+        )
+        label = self.text_ids("<Audio 1>: ")
+        prompt = self.text_ids("Build a coherent visual scene around <Audio 1>.")
+        self.assertEqual(ids.tolist(), label + prompt)
+        self.assertEqual(tags.tolist(), [1] * (len(label) + len(prompt)))
+
     def test_ref2va_rejects_unused_or_missing_media_counts(self):
         from minimax_h3_nodes.runtime.presentation import (
             minimax_h3_ref2va_video_presentation,

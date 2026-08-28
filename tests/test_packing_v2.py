@@ -250,6 +250,26 @@ class TestMiniMaxH3PackingV2(unittest.TestCase):
             7.0 + 25.0 / 3.0,
         )
 
+    def test_ref2va_audio_only_blocks_freeze_audio_and_generate_video(self):
+        from minimax_h3_nodes.runtime.packing import (
+            AUDIO_REF_COND_ID,
+            minimax_h3_packed_sequence_ref2va_blocks,
+        )
+
+        packed = minimax_h3_packed_sequence_ref2va_blocks(
+            text_len=4,
+            latent_t=2,
+            latent_h=4,
+            latent_w=4,
+            audio_t=3,
+            ref_blocks=[{"kind": "audio", "ref_audio_t": 2}],
+        )
+        self.assertTrue((packed["input_ids"][4:8] == AUDIO_REF_COND_ID).all())
+        self.assertEqual(int((~packed["audio_update_mask"]).sum()), 4)
+        self.assertEqual(int((~packed["update_mask"]).sum()), 0)
+        self.assertEqual(packed["condition_blocks"][0]["kind"], "audio")
+        self.assertEqual(packed["condition_blocks"][0]["temporal_origin"], 4.0)
+
     def test_ref2va_mixed_blocks_have_independent_spatial_grids(self):
         import torch
 

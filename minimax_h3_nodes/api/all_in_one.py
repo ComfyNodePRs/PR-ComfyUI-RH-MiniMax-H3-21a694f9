@@ -3,8 +3,8 @@
 Node A ``RHMiniMaxH3VideoGen`` covers the keyframe entrance (t2va / fl2va /
 v2a — the mode is derived from which inputs are wired).  Node B
 ``RHMiniMaxH3RefGen`` covers the reference entrance (ref2va) with the product
-limits from the official manual: <=9 images, <=3 videos, <=3 audios, <=12
-files total, audio never alone.
+limits from the official serving contract: <=9 images, <=3 videos, <=3
+audios, <=12 files total. Audio-only references are allowed.
 
 Both are V3 ``io.ComfyNode`` classes registered directly in
 ``NODE_CLASS_MAPPINGS``: the V3 base class carries a full V1 compatibility
@@ -140,8 +140,6 @@ def validate_reference_counts(
         raise ValueError(f"参考素材总数最多 {MAX_REF_TOTAL} 个，收到 {total}")
     if total == 0:
         raise ValueError("全能参考入口至少需要一个参考素材；纯文本请用 Video Gen 节点")
-    if audio_count > 0 and image_count == 0 and video_count == 0:
-        raise ValueError("音频不能单独作为参考，必须搭配图片或视频")
     # 上游同款规则：多个含音频的参考时无法从音频推导时长
     audio_bearing = audio_count + video_count  # 视频可能带音轨，保守计
     if float(duration_seconds) == 0.0 and audio_bearing > 1:
@@ -739,8 +737,8 @@ if io is not None:
                 display_name="RunningHub MiniMax H3 Video Gen (References)",
                 category=CATEGORY,
                 description=(
-                    "一体化生成节点（全能参考入口）。图片 ≤9、视频 ≤3、音频 ≤3"
-                    "（不能单独）、总数 ≤12；顺序按 图片→视频→音频 进入序列。"
+                    "一体化生成节点（全能参考入口）。图片 ≤9、视频 ≤3、音频 ≤3、"
+                    "总数 ≤12；可只接音频。顺序按 图片→视频→音频 进入序列。"
                 ),
                 inputs=[
                     *_model_links(),
@@ -761,7 +759,7 @@ if io is not None:
                     io.Autogrow.Input(
                         "audios",
                         template=io.Autogrow.TemplatePrefix(
-                            input=io.Audio.Input("audio", tooltip="参考音频（audio_0=音频1）；必须搭配图片或视频"),
+                            input=io.Audio.Input("audio", tooltip="参考音频（audio_0=音频1）；可单独使用，也可搭配图片或视频"),
                             prefix="audio_", min=0, max=MAX_REF_AUDIOS,
                         ),
                     ),
